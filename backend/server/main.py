@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from .flow import Session
+from .hybrid import hybrid 
 from .safety import NOTICE, must_stop
 from .schemas import Proposal, Turn, View
 
@@ -137,4 +138,4 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
     return app
 
 
-app = create_app()
+app = create_app(extractor=hybrid(team_extract))
