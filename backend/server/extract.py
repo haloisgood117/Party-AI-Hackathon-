@@ -1,0 +1,148 @@
+"""Member B. Turns one patient reply into proposed data, using AI.
+
+    from server.extract import extract
+
+    extract("pain", "Okay, 9.", {"mood": 2, "pain": None, ...})
+    -> {"intent": "answer", "advice": False,
+        "updates": [{"field": "pain", "value": 9, "quote": "Okay, 9."}]}
+
+What happens inside:
+    1. ask_gemini() gets the model's reading of the reply.
+    2. clean() drops anything the patient did not say, works out sleep from
+       times, and returns the exact shape of Proposal in schemas.py.
+
+It only proposes. flow.py checks the ranges and decides what to save, so a pain
+of 12 is passed on as 12. If there is no usable answer it raises ExtractError,
+and main.py answers 503.
+"""
+import json
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from google import genai
+from google.genai import errors
+
+from .evidence import find_quote, hours_between, numbers_in
+from .schemas import TOPICS
+
+load_dotenv()  # reads GEMINI_API_KEY from a .env file in backend/ or the repo's main folder
+
+MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+PROMPT = (Path(__file__).parent / "prompt.txt").read_text(encoding="utf-8")
+TIMEOUT_SECONDS = 12  # shorter than the 15 seconds main.py waits
+
+
+def _object(properties):
+    return {"type": "object", "properties": properties, "required": list(properties)}
+
+
+# The exact shape the model has to answer in.
+MODEL_ANSWER = _object({
+    "intent": {"type": "string", "enum": ["answer", "nothing_to_report", "clarify", "skip", "correct", "agree"]},
+    "advice": {"type": "boolean"},
+    "updates": {"type": "array", "items": _object({
+        "field": {"type": "string", "enum": list(TOPICS)},
+        "value": {"type": ["number", "null"]},
+        "quote": {"type": "string"},
+        "from": {"type": ["string", "null"]},
+        "to": {"type": ["string", "null"]},
+        "awake_minutes": {"type": ["number", "null"]},
+    })},
+})
+
+
+class ExtractError(Exception):
+    """No usable answer. The code says why: no_key, bad_key, bad_model, busy, timeout, unavailable or bad_answer."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def extract(topic, text, draft):
+    """topic is mood, pain, sleep_hours, symptoms or review. draft is the record so far."""
+    message = json.dumps({"topic": topic, "recorded_so_far": draft, "reply": text}, ensure_ascii=False)
+    answer = ask_gemini(message)
+    try:
+        return clean(json.loads(answer), topic, text)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ExtractError("bad_answer") from None
+
+
+def clean(answer, topic, text):
+    intent = answer["intent"]
+    if intent == "nothing_to_report":
+        # "No." to symptoms. flow.py moves on and leaves the field empty when it gets a skip.
+        return {"intent": "skip", "advice": answer["advice"], "updates": []}
+
+    updates = {}
+    for item in answer["updates"]:
+        field, quote = item["field"], find_quote(text, item["quote"])
+        value = supported_value(item, quote, text)
+        if value is not None and field in TOPICS:
+            updates[field] = {"field": field, "value": value, "quote": quote}
+
+    if intent == "answer" and not updates:
+        intent = "clarify"  # nothing it said could be traced to the reply
+    return {"intent": intent, "advice": answer["advice"], "updates": list(updates.values())}
+
+
+def supported_value(item, quote, text):
+    """The value, or None if the patient's words don't support it."""
+    if quote is None:
+        return None
+    if item["field"] == "symptoms":
+        return None if "?" in quote else quote
+
+    value, said = item["value"], numbers_in(text)
+    if item["field"] == "sleep_hours":
+        if item.get("from") and item.get("to"):
+            value = hours_between(item["from"], item["to"], item.get("awake_minutes"), text)
+        elif value is not None and value != 0.5 and int(value) not in said:
+            return None
+    if item["field"] == "pain" and value not in said:
+        return None  # a guess, such as 8 for "It's bad."
+    if value is None:
+        return None
+    value = round(value, 2)
+    return int(value) if value == int(value) else value
+
+
+def ask_gemini(message):
+    """The only function that knows which AI is used."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise ExtractError("no_key")
+    client = genai.Client(api_key=key, http_options={"timeout": TIMEOUT_SECONDS * 1000})
+    try:
+        response = client.models.generate_content(
+            model=MODEL,
+            contents=message,
+            config={
+                "system_instruction": PROMPT,
+                "response_mime_type": "application/json",
+                "response_json_schema": MODEL_ANSWER,
+                "max_output_tokens": 4000,
+            },
+        )
+    except Exception as error:  # the network and the AI service fail in many ways
+        code = _error_code(error)
+        print(f"AI error: {code} ({type(error).__name__})")  # never print the patient's words
+        raise ExtractError(code) from None
+    if not response.candidates or response.candidates[0].finish_reason != "STOP":
+        raise ExtractError("bad_answer")  # cut short or blocked
+    return response.text
+
+
+def _error_code(error):
+    if isinstance(error, errors.APIError):
+        if error.code == 429:
+            return "busy"
+        if error.code in (401, 403) or "API key" in str(error.message):
+            return "bad_key"
+        if error.code == 404:
+            return "bad_model"
+    elif "Timeout" in type(error).__name__:
+        return "timeout"
+    return "unavailable"
