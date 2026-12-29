@@ -7,8 +7,9 @@ const MOODS = { 1: "Very low", 2: "Low", 3: "Okay", 4: "Good", 5: "Very good" };
 const REFER = "Please ask your care team about that.";
 const RECORD_FIELDS = ["mood", "pain", "sleep_hours", "symptoms", "confirmed"];
 
-let said = {};        // the reply that set each answer, so the patient can check it
+let said = {};        // the patient's words behind each answer, so they can be checked
 let shown = null;     // the last view on screen
+let readyAt = 0;      // taps before this moment are ignored. See tooSoon()
 let pending = 0;      // calls still waiting for the server
 
 function el(tag, cls, text) {
@@ -45,14 +46,77 @@ function plain(field, value, short) {
   return value;
 }
 
+// The patient's words under a value, unless the value already is those words.
+function wordsFor(field, value) {
+  if (said[field]) return said[field] === value ? null : el("div", "said", `You said: “${said[field]}”`);
+  return value === null ? el("div", "said", "Skipped") : null;
+}
+
+// ---- answer buttons ----
+
+// For hands that find a keyboard hard. A button sends words the patient could have typed,
+// so the server checks it like any other reply. Each entry is [button text, words sent].
+function choicesFor(topic, half) {
+  if (topic === "mood") return Object.values(MOODS).map((mood) => [mood, mood]);
+  if (topic === "pain") return [...Array(11).keys()].map((n) => [n ? `${n}` : "0 No pain", `${n}`]);
+  if (topic === "sleep_hours") return Array.from({ length: 12 }, (_, i) => i + 1).map((h) =>
+    half ? [`${h}½`, `${h} and a half hours`] : [`${h}`, h === 1 ? "1 hour" : `${h} hours`]);
+  return [["No symptoms", "No symptoms"]];
+}
+
+function choice(label, words) {
+  const button = el("button", "choice", label);
+  button.type = "button";
+  button.disabled = pending > 0;
+  button.setAttribute("aria-label", words);
+  button.onclick = () => {
+    if (tooSoon()) return;
+    $("reply").value = "";                                 // drop words left from a failed try
+    send(words);
+  };
+  return button;
+}
+
+function showChoices(topic, half = false) {
+  const box = $("choices");
+  box.hidden = !topic;
+  box.className = topic || "";
+  box.replaceChildren();
+  if (!topic) return;
+  box.append(...choicesFor(topic, half).map(([label, words]) => choice(label, words)));
+  if (topic === "pain") box.append(el("p", "small", "10 is the worst pain."));
+  if (topic === "sleep_hours") {
+    const toggle = el("button", "choice", "Add half an hour");
+    toggle.type = "button";
+    toggle.id = "half";
+    toggle.disabled = pending > 0;
+    toggle.setAttribute("aria-pressed", half);
+    toggle.onclick = () => {
+      if (tooSoon()) return;
+      showChoices(topic, !half);
+      holdTaps();
+      $("half").focus({ preventScroll: true });
+    };
+    box.append(choice("No sleep", "No sleep"), toggle);
+  }
+}
+
+// A shaky hand can tap twice. The second tap must not land on whatever just appeared.
+function holdTaps() { readyAt = performance.now() + 600; }
+function tooSoon() { return performance.now() < readyAt; }
+
 // ---- showing a view ----
 
 function show(view) {
   if (shown && shown.state === "stopped") return;          // nothing follows a stop
   shown = view;
+  holdTaps();
   const { state } = view, stopped = state === "stopped", over = stopped || state === "done";
   document.body.classList.toggle("is-stopped", stopped);
+  if (state === "done") patientData.add(view, said);       // a stopped check-in is never kept
   $("welcome").hidden = true;
+  $("data").hidden = true;
+  $("seeData").hidden = state !== "done";
   $("checkin").hidden = stopped;
   $("stopped").hidden = !stopped;
   $("slots").hidden = state !== "ask";
@@ -62,12 +126,15 @@ function show(view) {
 
   const line = say(view.message);
   $("skip").hidden = state !== "ask";
-  $("label").textContent = state === "review" ? "Say yes, or what to change" : "Your answer";
+  $("label").textContent = state === "review" ? "Say yes, or what to change" : "Or type your answer";
+  showChoices(state === "ask" ? view.topic : null);
   showSlots(view);
   showReview(view);
   if (!over && matchMedia("(pointer: fine)").matches) $("reply").focus({ preventScroll: true });
-  if (state === "ask") $("form").scrollIntoView({ block: "end" });
-  else window.scrollTo(0, line.getBoundingClientRect().top + scrollY - $("top").offsetHeight - 12);
+  // Show the whole form if it fits. On a small screen, keep the question in sight instead.
+  const top = line.getBoundingClientRect().top - $("top").offsetHeight - 12;
+  const bottom = $("form").getBoundingClientRect().bottom + 12 - innerHeight;
+  window.scrollBy(0, state === "ask" ? Math.min(top, bottom) : top);
 }
 
 function showStop(message) {
@@ -100,7 +167,7 @@ function summarySheet(draft) {
   for (const field of Object.keys(NAMES)) {
     const line = el("div", "line"), left = el("div");
     left.append(el("div", "name", NAMES[field]), el("div", "value", plain(field, draft[field])));
-    if (said[field] && said[field] !== draft[field]) left.append(el("div", "said", `You said: “${said[field]}”`));
+    left.append(wordsFor(field, draft[field]) ?? "");
     const change = el("button", "change", "Change");
     change.type = "button";
     change.setAttribute("aria-label", `Change ${NAMES[field].toLowerCase()}`);
@@ -121,8 +188,14 @@ function recordSheet(record) {
   sheet.id = "record";
   sheet.append(el("h2", "", "Finished record"));
   for (const field of RECORD_FIELDS) {
-    const value = record[field], row = el("tr");
-    row.append(el("th", "", field), el("td", value === null ? "empty" : "", value === null ? "(empty)" : String(value)));
+    const value = record[field], row = el("tr"), cell = el("td");
+    cell.append(el("span", value === null ? "empty" : "", value === null ? "(empty)" : String(value)));
+    if (field in NAMES) {
+      if (field === "pain" && value !== null) cell.append(el("span", "means", " out of 10"));
+      else if (typeof value === "number") cell.append(el("span", "means", ` (${plain(field, value)})`));
+      cell.append(wordsFor(field, value) ?? "");
+    }
+    row.append(el("th", "", field), cell);
     table.append(row);
   }
   sheet.append(table, el("p", "small", "This prototype doesn’t send the record to anyone."));
@@ -134,7 +207,7 @@ function recordSheet(record) {
 // Buttons wait their turn. The reply box never locks, so an emergency word always gets through.
 function setPending(change) {
   pending += change;
-  for (const button of document.querySelectorAll("#skip, #review button")) button.disabled = pending > 0;
+  for (const button of document.querySelectorAll("#choices button, #skip, #review button")) button.disabled = pending > 0;
 }
 
 function problem(error) {
@@ -152,6 +225,7 @@ function problem(error) {
 }
 
 async function press(call, words) {
+  if (tooSoon()) return;
   const line = words && bubble("you", words);
   setPending(1);
   try {
@@ -197,8 +271,11 @@ function giveBack(text) {
 // Keep the patient's own reply beside each answer it changed.
 function remember(before, view, text) {
   for (const field of Object.keys(NAMES)) {
+    const old = before.draft[field], now = view.draft[field];
     const answered = field === before.topic && view.topic !== field;
-    if (answered || view.draft[field] !== before.draft[field]) said[field] = text;
+    const added = field === "symptoms" && old && now !== old && now?.startsWith(old);
+    if (added) said[field] = `${said[field]} ${text}`;     // one more symptom joins the first
+    else if (answered || now !== old) said[field] = text;
   }
 }
 
@@ -212,10 +289,12 @@ $("form").onsubmit = (event) => {
   send(text);
 };
 
-$("skip").onclick = () => {
-  delete said[shown.topic];
-  press(() => checkin.skip(), "Skip");
-};
+$("skip").onclick = () => press(async () => {
+  const { topic } = shown, view = await checkin.skip();
+  delete said[topic];                                      // only once the server has skipped it
+  $("reply").value = "";
+  return view;
+}, "Skip");
 
 $("start").onclick = async () => {
   $("start").disabled = true;

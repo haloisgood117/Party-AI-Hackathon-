@@ -26,17 +26,29 @@ You need Python 3.10 or newer and a [Gemini API key](https://aistudio.google.com
 
 Then start again and answer pain with `Okay, 8.` The summary and record should both show 8.
 
+## Patient data
+
+Select **See patient data** on the first screen or after a finished check-in. It works from confirmed check-ins only:
+
+- **Mood** is a named scale, so it is counted and shown as dots.
+- **Pain** is a score, so it is averaged and shown as a line. A skipped answer leaves a gap.
+- **Sleep** is an amount, so it is averaged and shown as bars.
+- **Symptoms** are words, so they are listed as the patient said them.
+
+**Show an example** fills it with two weeks of an invented patient, labelled as an example. The section counts and averages. It never interprets a value.
+
 ## How it works
 
 1. **Stop rule.** Code checks every reply before any AI call. "Chest pain", "can't breathe", "cant breathe" or "fainted" ends the chat with a fixed 911 message. A denial such as "No chest pain" still stops it.
 2. **AI reads the reply.** Gemini proposes values and quotes the patient. The prompt is `backend/server/prompt.txt`.
 3. **Code checks the proposal.** The quote must be in the reply, a pain score must be a number the patient said, and values must be in range. Code also works out sleep from bed and wake times. If a check fails, the chat asks again.
-4. **The patient decides.** The summary shows each answer beside the patient's own reply. Any change needs a new confirmation.
+4. **The patient decides.** Short answers have big buttons, and typing always works. The summary and the finished record show each answer with the patient's own words. Any change needs a new confirmation.
 
 | Folder | What it holds |
 |---|---|
 | `backend/server/` | Stop rule, conversation, AI extraction and checks |
 | `backend/web/` | The patient's screens |
+| `backend/web/patient-data.js` | The Patient data section: summary table, charts and symptom list |
 | `backend/eval/` | The 12 workbook patients and the pain comparison, run with the real AI |
 | `tests/` | Checks that need no key |
 | `recording/` | A script that plays the walkthrough in the running app and records it |
@@ -62,7 +74,8 @@ It types the replies into the live app, adds captions below it, and saves `recor
 ## Limits
 
 - It is not a triage tool. The stop rule matches fixed phrases, so other wording for an emergency can be missed.
-- Check-ins are kept in memory and lost when the server stops. Nothing is sent to a care team.
+- The server keeps check-ins in memory and loses them when it stops. Nothing is sent to a care team.
+- Patient data is kept in one browser, without a sign-in, and treats every check-in there as the same patient. Delete it from that page.
 - There is no sign-in, and it works in English only.
 
 ## Reused work
