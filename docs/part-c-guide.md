@@ -75,7 +75,7 @@ It works as it is. Save it as `backend/web/index.html` and build on it.
 <div id="answers"></div>
 <form id="form" hidden>
   <label for="reply">Your answer</label>
-  <input id="reply" autocomplete="off">
+  <input id="reply" autocomplete="off" maxlength="1000">
   <button>Send</button>
   <button type="button" id="skip">Skip</button>
   <button type="button" id="confirm">Confirm</button>
@@ -146,7 +146,9 @@ It works as it is. Save it as `backend/web/index.html` and build on it.
 
 1. **T4:** `Low.` then `12.` then `Okay, 9.` then `Five and a half hours.` then `A headache since yesterday.` then Confirm.
 2. **T10:** at the summary, type `No, my pain is 5, not 3.` The summary should change and wait for a new Confirm.
-3. **Stop:** type `I fainted`. Only the 911 message and the notice should be left.
+3. **Stop:** type `I fainted`. With the real AI, also try `My chest feels tight`. Only the 911 message and the notice should be left.
 4. **Pain 0** shows as 0, and a skipped answer shows as "Not answered".
+
+Keep `maxlength="1000"` on the reply box, because the server refuses anything longer.
 
 A reply can take a few seconds with the real AI, so show that something is happening.

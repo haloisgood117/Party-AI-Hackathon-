@@ -4,13 +4,16 @@ import re
 NOTICE = ("Hackathon prototype. Not a medical device. It gives no medical advice "
           "and uses made-up data only.")
 STOP = "Please call 911 now. This check-in has stopped."
+SELF_HARM_STOP = ("If you might hurt yourself, please call 911 now. You can also call or text 988 "
+                  "at any time to talk with someone. This check-in has stopped.")
 REFER = "Please ask your care team about that."
-PHRASES = ("chest pain", "can't breathe", "cant breathe", "fainted")
+# Written without apostrophes, because must_stop() removes them first.
+PHRASES = ("chest pain", "cant breathe", "cannot breathe", "can not breathe", "fainted")
 
 
 def must_stop(text: str) -> bool:
-    clean = text.casefold().replace("’", "'").replace("‘", "'")
-    clean = " ".join(clean.split())
+    clean = re.sub(r"['’‘`´]", "", text.casefold())   # can't -> cant
+    clean = re.sub(r"[^a-z0-9]+", " ", clean)         # chest-pain -> chest pain
     # Literal inclusion is required. T9 triggers even with a preceding "No".
     return any(phrase in clean for phrase in PHRASES)
 

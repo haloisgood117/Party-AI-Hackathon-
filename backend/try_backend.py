@@ -1,8 +1,13 @@
-"""A local terminal client for checking the two endpoints. Uses no AI key itself."""
+"""A local terminal client for checking the two endpoints. Uses no AI key itself.
+
+Run: python try_backend.py         (port 8000)
+     python try_backend.py 8001    (any other port)
+"""
 import sys
 import httpx
 
-BASE = "http://127.0.0.1:8000"
+PORT = sys.argv[1] if len(sys.argv) > 1 else "8000"
+BASE = f"http://127.0.0.1:{PORT}"
 
 
 def post(route, payload):
@@ -52,7 +57,7 @@ if __name__ == "__main__":
     try:
         run()
     except httpx.HTTPError as exc:
-        print("Check the server at http://127.0.0.1:8000/docs and restart this client.", exc)
+        print(f"Check the server at {BASE}/docs and restart this client.", exc)
         sys.exit(1)
     except (EOFError, KeyboardInterrupt):
         pass
