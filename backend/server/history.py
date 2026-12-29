@@ -1,13 +1,13 @@
 """Remembers each patient's confirmed records, so the next check-in can follow up.
 
-Nothing is remembered unless the page says who the patient is (see /api/start), and
+Nothing is remembered unless the page or the patient gives a patient number, and
 only confirmed records are kept, for 30 days. The file stays on the server's computer
 and Git ignores it.
 
 If the file can't be read or written, the check-in carries on without a memory.
 
-There is no sign-in, so anyone who knows a patient's ID could see their last record.
-That is fine for made-up patients. It must be fixed before real ones use this.
+There is no sign-in, so anyone who types a patient's number could see their last record,
+and short numbers are easy to guess. That is fine for made-up patients. It must be fixed before real ones use this.
 """
 import json
 import os

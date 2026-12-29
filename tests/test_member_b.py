@@ -20,6 +20,7 @@ from eval.patients import PATIENTS, matches, play
 from server import extract as b
 from server import history
 from server.main import create_app
+from server.patient_id import find_patient_id
 from server.safety import SELF_HARM_STOP, STOP, must_stop
 from server.schemas import Proposal
 
@@ -127,53 +128,79 @@ class MemoryTests(unittest.TestCase):
         self.addCleanup(change.stop)
 
     def test_the_next_check_in_follows_up_on_last_time(self):
-        self.assertEqual(chat(*FIRST_DAY, patient="ana")["state"], "done")
-        view = chat(patient="ana")
+        self.assertEqual(chat(*FIRST_DAY, patient="1042")["state"], "done")
+        view = chat(patient="1042")
         self.assertIn("Welcome back", view["message"])
         self.assertEqual(view["previous"]["pain"], 4)
-        view = chat(SKIP, SKIP, SKIP, patient="ana")
+        view = chat(SKIP, SKIP, SKIP, patient="1042")
         self.assertIn("Last time you mentioned “My knee hurts”. Is that still bothering you", view["message"])
 
     def test_still_there_gone_and_something_new(self):
-        chat(*FIRST_DAY, patient="ana")
+        chat(*FIRST_DAY, patient="1042")
         new = "Still there, and I have a cough."
         for reply, recorded in [
                 (("Yes.", None), "My knee hurts."), (("No.", None), None), (SKIP, None),
                 (("It cleared up.", answer(intent="nothing_to_report", back="gone")), None),
                 ((new, answer(update("symptoms", None, "I have a cough."), back="same")), "My knee hurts. I have a cough.")]:
             with self.subTest(reply[0]):
-                view = chat(SKIP, SKIP, SKIP, reply, patient="ana")
+                view = chat(SKIP, SKIP, SKIP, reply, patient="1042")
                 self.assertEqual((view["state"], view["draft"]["symptoms"]), ("review", recorded))
 
     def test_same_as_last_time_is_offered_and_never_assumed(self):
-        chat(*FIRST_DAY, patient="ana")
+        chat(*FIRST_DAY, patient="1042")
         same = ("Same as last time.", answer(intent="clarify", back="same"))
-        view = chat(SKIP, same, patient="ana")
+        view = chat(SKIP, same, patient="1042")
         self.assertIn("Last time you said 4 out of 10", view["message"])
         self.assertIsNone(view["draft"]["pain"])
-        self.assertEqual(chat(SKIP, same, ("Yes.", None), patient="ana")["draft"]["pain"], 4)
-        self.assertEqual(chat(SKIP, same, ("6", None), patient="ana")["draft"]["pain"], 6)
-        self.assertEqual(chat(SKIP, same, ("No.", None), patient="ana")["topic"], "pain")
+        self.assertEqual(chat(SKIP, same, ("Yes.", None), patient="1042")["draft"]["pain"], 4)
+        self.assertEqual(chat(SKIP, same, ("6", None), patient="1042")["draft"]["pain"], 6)
+        self.assertEqual(chat(SKIP, same, ("No.", None), patient="1042")["topic"], "pain")
 
     def test_patients_are_kept_apart_and_can_be_forgotten(self):
-        chat(*FIRST_DAY, patient="ana")
-        self.assertIsNone(chat(patient="ben")["previous"])
+        chat(*FIRST_DAY, patient="1042")
+        self.assertIsNone(chat(patient="2077")["previous"])
         self.assertIsNone(chat()["previous"])
-        TestClient(create_app(b.extract)).post("/api/forget", json={"patient": "ana"})
-        self.assertIsNone(chat(patient="ana")["previous"])
+        TestClient(create_app(b.extract)).post("/api/forget", json={"patient": "1042"})
+        self.assertIsNone(chat(patient="1042")["previous"])
 
     def test_only_confirmed_records_are_remembered(self):
-        chat(*FIRST_DAY[:-1], patient="ana")
-        chat(("Good.", None), ("I fainted", None), patient="ana")
-        self.assertIsNone(chat(patient="ana")["previous"])
+        chat(*FIRST_DAY[:-1], patient="1042")
+        chat(("Good.", None), ("I fainted", None), patient="1042")
+        self.assertIsNone(chat(patient="1042")["previous"])
 
     def test_a_broken_file_does_not_stop_a_check_in(self):
         history.FILE.write_text("not a database " * 100)
-        self.assertEqual(chat(*FIRST_DAY, patient="ana")["state"], "done")
+        self.assertEqual(chat(*FIRST_DAY, patient="1042")["state"], "done")
+
+    def test_the_patient_can_type_their_number(self):
+        first = chat(("1042", None))
+        self.assertEqual((first["patient"], first["topic"]), ("1042", "mood"))
+        self.assertIn("good to meet you", first["message"])
+        chat(("I’m patient 1042.", None), *FIRST_DAY)
+        again = chat(("My patient number is 1042", None))
+        self.assertIn("Thank you, patient 1042. Welcome back", again["message"])
+        self.assertEqual(again["previous"]["symptoms"], "My knee hurts.")
+        self.assertIsNone(chat(("2077", None))["previous"])
+
+    def test_a_number_given_with_an_answer_keeps_both(self):
+        chat(*FIRST_DAY, patient="1042")
+        text = "Patient 1042 here, feeling good."
+        view = chat((text, one("mood", 4, "feeling good")))
+        self.assertEqual((view["patient"], view["draft"]["mood"], view["topic"]), ("1042", 4, "pain"))
+        self.assertEqual(view["previous"]["pain"], 4)
+
+    def test_other_numbers_are_not_patient_numbers(self):
+        for topic, text in [("sleep_hours", "2230"), ("sleep_hours", "2230 to 0600"), ("pain", "1000"), ("mood", "5"),
+                            ("mood", "104"), ("mood", "123456789"), ("symptoms", "I took 1000 mg"), ("symptoms", "my patience is 1000")]:
+            with self.subTest(text):
+                self.assertEqual(find_patient_id(topic, text), (None, False))
+
+    def test_an_emergency_beats_a_patient_number(self):
+        self.assertEqual(chat(("Patient 1042, I fainted", None))["state"], "stopped")
 
     def test_strange_patient_ids_are_refused(self):
         server = TestClient(create_app(b.extract))
-        for patient in ("", "a b", "../x", "x" * 65, "'; DROP TABLE checkins;--"):
+        for patient in ("", "ana", "123", "123456789", "10 42", "../1042", "1042; DROP TABLE checkins"):
             self.assertEqual(server.post("/api/start", json={"patient": patient}).status_code, 422)
 
 

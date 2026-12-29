@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import history
 from .flow import Session
+from .patient_id import find_patient_id
 from .safety import NOTICE, must_stop
 from .schemas import Proposal, Record, Start, Turn, View
 
@@ -25,9 +26,8 @@ def team_extract(topic, text, draft):
 
 def remember(session, patient):
     """Give the session this patient's last record, and save the new one when it is confirmed."""
-    found = history.last(patient)
-    if found:
-        session.welcome_back(found[0], Record.model_validate(found[1]))
+    day, record = history.last(patient) or (None, None)
+    session.know_patient(patient, day, record and Record.model_validate(record))
     session.on_done = lambda record: history.save(patient, record.model_dump())
 
 
@@ -84,6 +84,11 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
             return session.stop()
         if body.revision != session.revision or session.busy:
             return conflict(session)
+        patient, nothing_else = find_patient_id(session.topic, body.text)
+        if patient:
+            remember(session, patient)
+            if nothing_else:
+                return session.greet_patient()
         direct = session.local_action(body)
         if direct is not None:
             return direct

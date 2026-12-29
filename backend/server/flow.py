@@ -13,8 +13,9 @@ from .safety import REFER, SELF_HARM_STOP, STOP, advice_question
 # Everything the chat says is written here by people, so it can be warm without
 # the AI ever giving medical advice. Keep the words "pain", "sleep", "symptoms",
 # "summary" and "whole number" where they are: recording/record.py looks for them.
-GREETING = "Hello, and thank you for checking in. How are you feeling today?"
-WELCOME_BACK = "Welcome back, it’s good to hear from you again. How are you feeling today?"
+GREETING = "Hello, and thank you for checking in. If you have a patient number, you can type it first. How are you feeling today?"
+WELCOME_BACK = "Welcome back, it’s good to hear from you again. "
+NEW_PATIENT = "It’s good to meet you. I’ll remember this check-in for next time. "
 QUESTIONS = {
     "mood": "How are you feeling today?",
     "pain": "How bad is your pain right now, from 0 to 10? 0 means none at all.",
@@ -66,6 +67,7 @@ class Session:
     asked_where: bool = False          # they said no symptoms, and we asked where the pain is
     hint: str | None = None            # words that sounded like a symptom, such as "something feels off"
     questions: list[str] = field(default_factory=list)  # medical questions for the care team
+    patient: str | None = None         # their number, if they gave one
     previous: Record | None = None     # their last confirmed record, if we remember one
     previous_day: str | None = None
     offered: int | float | None = None # last time's value, waiting for a "yes, the same"
@@ -77,10 +79,21 @@ class Session:
         return View(session_id=self.id, revision=self.revision, state=self.state,
                     topic=self.topic, message=self.message, draft=self.draft,
                     record=self.draft if self.state == "done" else None,
-                    questions=self.questions, previous=self.previous, previous_day=self.previous_day)
+                    patient=self.patient, questions=self.questions, previous=self.previous, previous_day=self.previous_day)
 
-    def welcome_back(self, day, record):
-        self.previous, self.previous_day, self.message = record, day, WELCOME_BACK
+    def know_patient(self, patient, day, record):
+        """Called when the page or the patient gives a number. record is None the first time."""
+        self.patient, self.previous_day, self.previous = patient, day, record
+        self.offered = None
+        if self.revision == 0:
+            self.message = (WELCOME_BACK if record else NEW_PATIENT) + QUESTIONS["mood"]
+
+    def greet_patient(self):
+        """They typed only their number, so greet them and carry on from the same place."""
+        prefix = f"Thank you, patient {self.patient}. {WELCOME_BACK if self.previous else NEW_PATIENT}"
+        if self.state == "review":
+            return self.show("review", None, prefix + REVIEW)
+        return self.show("ask", self.topic, prefix + self.question(self.topic))
 
     def known(self):
         """What Member B's extractor is told: the draft, and the symptom we are asking about from last time."""

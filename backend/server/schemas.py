@@ -19,8 +19,9 @@ class Turn(StrictModel):
 
 
 class Start(StrictModel):
-    # Any ID the page uses for this patient. Leave it out and nothing is remembered.
-    patient: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    # The patient's number, 4 to 8 digits. Leave it out and nothing is remembered,
+    # unless the patient types their number in the chat.
+    patient: str | None = Field(default=None, pattern=r"^[0-9]{4,8}$")
 
 
 class Record(StrictModel):
@@ -40,6 +41,7 @@ class View(StrictModel):
     message: str
     draft: Record
     record: Record | None = None
+    patient: str | None = None       # the patient number, if we know it
     questions: list[str] = []        # medical questions the patient asked, for the care team
     previous: Record | None = None   # this patient's last confirmed record, if they have one
     previous_day: str | None = None  # when that was, such as "2026-12-28"

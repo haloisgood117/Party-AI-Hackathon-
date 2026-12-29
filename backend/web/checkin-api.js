@@ -8,7 +8,8 @@
 const checkin = {
   view: null,
 
-  // To remember a patient between check-ins, open the page with ?patient=any-id. Use made-up patients only.
+  // To remember a patient between check-ins, open the page with their number, such as
+  // ?patient=1042, or let them type it in the chat. Use made-up patients only.
   patient: new URLSearchParams(location.search).get('patient'),
 
   start() { return this.send('/api/start', this.patient ? { patient: this.patient } : {}); },
