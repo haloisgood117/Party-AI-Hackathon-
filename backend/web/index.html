@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily check-in</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header id="top">
+  <p class="notice">Hackathon prototype. Not a medical device. It gives no medical advice and uses made-up data only.</p>
+  <ol class="slots" id="slots" aria-label="Your answers so far" hidden></ol>
+</header>
+
+<main>
+  <section id="welcome">
+    <h1>How are you today?</h1>
+    <p class="lead">Four short questions about your mood, pain, sleep and symptoms. You can skip any of them, and you check the answers before anything is final.</p>
+    <button class="primary" id="start">Start check-in</button>
+    <p id="startProblem" role="alert"></p>
+    <p class="small">Please play a made-up patient. Don’t enter real health details.</p>
+  </section>
+
+  <section id="checkin" hidden>
+    <div class="chat" id="chat" role="log" aria-live="polite"></div>
+    <div id="review" hidden></div>
+    <form id="form">
+      <label for="reply" id="label">Your answer</label>
+      <div class="entry">
+        <input id="reply" autocomplete="off" maxlength="1000" enterkeyhint="send">
+        <button class="primary" type="submit">Send</button>
+      </div>
+      <button type="button" class="plain" id="skip">Skip this question</button>
+    </form>
+  </section>
+
+  <section id="stopped" hidden role="alert">
+    <h1 id="stopText"></h1>
+    <a class="call" href="tel:911">Call 911</a>
+  </section>
+
+  <button class="plain" id="again" hidden>Start a new check-in</button>
+</main>
+<script src="/static/checkin-api.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
