@@ -1,9 +1,12 @@
 """Run with one Uvicorn worker. Storage is temporary and local to this process."""
 import asyncio
 import inspect
+import logging
+from uuid import uuid4
 from pathlib import Path
 from time import monotonic
 
+from pydantic import ValidationError
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -14,6 +17,25 @@ from .safety import NOTICE, must_stop
 from .schemas import Proposal, Turn, View
 
 WEB = Path(__file__).resolve().parents[1] / "web"
+
+
+LOG = logging.getLogger("uvicorn.error")
+EXTRACT_CODES = {"no_key", "bad_key", "bad_model", "busy", "timeout",
+                 "unavailable", "bad_answer"}
+
+
+def failure_reason(exc):
+    # Never log exception messages, model output or patient data.
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and code in EXTRACT_CODES:
+        return "extractor_" + code
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        return "timeout"
+    if isinstance(exc, ValidationError):
+        return "schema_error"
+    if isinstance(exc, ImportError):
+        return "import_error"
+    return "unexpected"
 
 
 def team_extract(topic, text, draft):
@@ -52,7 +74,10 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
         # C should render this latest view instead of resending a stale action.
         return JSONResponse(status_code=409, content=session.view().model_dump())
 
-    @app.post("/api/turn", response_model=View)
+    @app.post("/api/turn", response_model=View, responses={
+        409: {"description": "Session changed, busy or closed", "model": View},
+        503: {"description": "Extraction failed. Check X-Request-ID in the server logs."},
+    })
     async def turn(body: Turn):
         session = sessions.get(body.session_id)
         if session is None:
@@ -70,6 +95,7 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
         if direct is not None:
             return direct
 
+        started = monotonic()
         session.busy = True
         topic = body.field or session.topic or "review"
         try:
@@ -77,11 +103,22 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
                 propose(extractor, topic, body.text, session.draft.model_dump()),
                 timeout=timeout,
             )
-        except Exception:
-            # Avoid leaking patient text, secrets or provider internals to the UI.
+        except Exception as exc:
+            # A concurrent stop takes priority over an extraction failure.
             if session.revision != body.revision:
                 return conflict(session)
-            raise HTTPException(503, "Extraction unavailable. Retry or skip this question.") from None
+            request_id = uuid4().hex
+            LOG.warning(
+                "checkin_503 request_id=%s reason=%s error_type=%s elapsed_ms=%d",
+                request_id, failure_reason(exc), type(exc).__name__,
+                round(1000 * (monotonic() - started)),
+            )
+            # Keep the response body compatible with the existing frontend.
+            # No automatic retries. The same revision can be retried explicitly.
+            raise HTTPException(
+                503, "Extraction unavailable. Retry or skip this question.",
+                headers={"X-Request-ID": request_id},
+            ) from None
         finally:
             session.busy = False
         # A stop may have arrived while the extractor was running.
