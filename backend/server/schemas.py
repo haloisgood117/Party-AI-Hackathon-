@@ -26,7 +26,13 @@ class Record(StrictModel):
     symptoms: str | None = None
     confirmed: Literal["Yes"] | None = None
 
-
+class Correction(StrictModel):
+    field: Topic
+    before: int | float | str | None
+    after: int | float | str | None
+    previous_quote: str | None
+    quote: str | None
+    revision: int
 class View(StrictModel):
     session_id: str
     revision: int
@@ -36,6 +42,13 @@ class View(StrictModel):
     draft: Record
     record: Record | None = None
 
+    evidence: dict[Topic, str] = Field(
+        default_factory=dict
+    )
+
+    corrections: list[Correction] = Field(
+        default_factory=list
+    )
 
 # B proposes values. No proposal can set "confirmed" or write the UI message.
 class Update(StrictModel):

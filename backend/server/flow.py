@@ -5,8 +5,14 @@ from time import monotonic
 from uuid import uuid4
 
 from pydantic import ValidationError
-
-from .schemas import Proposal, Record, TOPICS, Turn, View
+from .schemas import (
+    Correction,
+    Proposal,
+    Record,
+    TOPICS,
+    Turn,
+    View,
+)
 from .safety import REFER, SELF_HARM_STOP, STOP, advice_question
 
 QUESTIONS = {
@@ -33,25 +39,81 @@ class Session:
     topic: str | None = "mood"
     draft: Record = field(default_factory=Record)
     skipped: set[str] = field(default_factory=set)
+    evidence: dict[str, str] = field(
+            default_factory=dict
+        )
+    corrections: list[Correction] = field(
+            default_factory=list
+        )
     message: str = QUESTIONS["mood"]
     busy: bool = False
     last_used: float = field(default_factory=monotonic)
 
+    def _track(self, name, value, quote):
+        """Preserve evidence and record accepted changes."""
+
+        old = getattr(self.draft, name)
+
+        answered = (
+            old is not None
+            or name in self.skipped
+        )
+
+        # Record changes to previously resolved fields.
+        if answered and old != value:
+
+            self.corrections.append(
+                Correction(
+                    field=name,
+                    before=old,
+                    after=value,
+                    previous_quote=self.evidence.get(name),
+                    quote=quote,
+                    revision=self.revision + 1,
+                )
+            )
+
+        # Update the current supporting evidence.
+        if quote is None:
+            self.evidence.pop(name, None)
+        else:
+            self.evidence[name] = quote
+
     def view(self) -> View:
-        return View(session_id=self.id, revision=self.revision, state=self.state,
-                    topic=self.topic, message=self.message, draft=self.draft,
-                    record=self.draft if self.state == "done" else None)
+        return View(
+            session_id=self.id,
+            revision=self.revision,
+            state=self.state,
+            topic=self.topic,
+            message=self.message,
+            draft=self.draft,
+            record=(
+                self.draft
+                if self.state == "done"
+                else None
+            ),
+            evidence=self.evidence,
+            corrections=self.corrections,
+        )
+    
 
     def show(self, state, topic, message) -> View:
         self.state, self.topic, self.message = state, topic, message
         self.revision += 1
         return self.view()
 
-    def stop(self, message=STOP) -> View:
+    def stop(self, message: str = STOP) -> View:
         self.draft = Record()
         self.skipped.clear()
-        return self.show("stopped", None, message)
+        self.evidence.clear()
+        self.corrections.clear()
 
+        return self.show(
+            "stopped",
+            None,
+            message,
+        )
+        
     def advance(self, prefix="") -> View:
         for name in TOPICS:
             if getattr(self.draft, name) is None and name not in self.skipped:
@@ -59,12 +121,27 @@ class Session:
         return self.show("review", None, prefix + REVIEW)
 
     def skip(self, topic, prefix="") -> View:
-        if topic is None:
-            return self.show("review", None, prefix + "Choose the answer to change.")
-        self.skipped.add(topic)
-        self.draft = self.draft.model_copy(update={topic: None, "confirmed": None})
-        return self.advance(prefix)
 
+        if topic is None:
+            return self.show(
+                "review",
+                None,
+                prefix + "Choose the answer to change.",
+            )
+
+        self._track(topic, None, None)
+
+        self.skipped.add(topic)
+
+        self.draft = self.draft.model_copy(
+            update={
+                topic: None,
+                "confirmed": None,
+            }
+        )
+
+        return self.advance(prefix)
+            
     def local_action(self, turn: Turn) -> View | None:
         """Return a response for explicit controls, or None to ask B."""
         text = turn.text.casefold().strip().replace("’", "'").rstrip(".!")
@@ -119,7 +196,12 @@ class Session:
         except ValidationError as exc:
             bad = exc.errors()[0]["loc"][0]
             return self.retry(bad if bad in TOPICS else target, prefix)
-
+        for item in result.updates:
+            self._track(
+                item.field,
+                getattr(candidate, item.field),
+                item.quote,
+            )
         # No partial writes on a failed proposal. All edits require fresh review.
         self.draft = candidate
         self.skipped.difference_update(changes)
