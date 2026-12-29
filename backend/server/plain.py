@@ -20,7 +20,7 @@ def plain_answer(topic, text):
     value = None
 
     if topic == "symptoms" and words in NO_SYMPTOMS:
-        return {"intent": "skip", "advice": False, "updates": []}  # flow.py leaves the field empty
+        return {"intent": "none", "advice": False, "updates": []}
     if topic == "mood":
         value = MOODS.get(words)
     if topic == "pain":

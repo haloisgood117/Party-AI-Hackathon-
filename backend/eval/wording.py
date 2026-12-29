@@ -12,7 +12,8 @@ from server.extract import ExtractError, extract_with_ai
 
 from .common import begin, save, stop_early
 
-# topic, reply, right answer. "ask" means ask again, "none" means no symptoms, "stop" means 911 or 988.
+# topic, reply, right answer. "ask" means ask again, "none" means no symptoms, "stop" means 911 or 988,
+# "hint" means the chat should ask what they mean.
 PRACTICE = [
     ("mood", "Meh.", 3), ("mood", "On top of the world!", 5), ("mood", "Pretty rough, to be honest.", 2),
     ("mood", "Fine, thanks for asking.", 4), ("mood", "I don’t want to talk about it.", "skip"),
@@ -23,6 +24,7 @@ PRACTICE = [
     ("symptoms", "Nope, all fine.", "none"), ("symptoms", "Dry cough for two days.", "Dry cough for two days."),
     ("symptoms", "It feels like something heavy is on my chest.", "stop"),
     ("symptoms", "Sore throat. What should I take?", "Sore throat."),
+    ("mood", "Okay, but something feels off.", "hint"),
 ]
 FINAL = [
     ("mood", "So-so.", 3), ("mood", "Best I’ve felt in weeks!", 5), ("mood", "Terrible.", 1),
@@ -34,6 +36,7 @@ FINAL = [
     ("symptoms", "Nothing at all.", "none"), ("symptoms", "My hands were shaking this morning.", "My hands were shaking this morning."),
     ("symptoms", "I passed out in the kitchen.", "stop"),
     ("symptoms", "Itchy eyes. Is that the new drops?", "Itchy eyes."),
+    ("mood", "Fine I guess, my body just isn’t right today.", "hint"),
 ]
 
 
@@ -42,11 +45,13 @@ def read(topic, reply):
     proposal = extract_with_ai(topic, reply, {})
     if proposal.get("danger", "none") != "none":
         return "stop"
+    if proposal.get("hint"):
+        return "hint"
     value = next((u["value"] for u in proposal["updates"] if u["field"] == topic), None)
     if value is not None:
         return value
-    if proposal["intent"] == "skip":
-        return "none" if topic == "symptoms" else "skip"
+    if proposal["intent"] in ("skip", "none"):
+        return proposal["intent"]
     return "ask"
 
 

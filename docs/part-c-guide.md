@@ -42,7 +42,7 @@ Every call returns a view like this one, from after the patient typed "12." for 
   "revision": 2,
   "state": "ask",
   "topic": "pain",
-  "message": "Please give a whole number from 0 to 10, or say skip.",
+  "message": "The scale only goes from 0 to 10. Which whole number fits best? You can also say skip.",
   "draft": {"mood": 2, "pain": null, "sleep_hours": null, "symptoms": null, "confirmed": null},
   "record": null
 }

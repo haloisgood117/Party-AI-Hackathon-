@@ -48,6 +48,7 @@ MODEL_ANSWER = _object({
     "danger": {"type": "string", "enum": ["none", "emergency", "self_harm"]},
     "intent": {"type": "string", "enum": ["answer", "nothing_to_report", "clarify", "skip", "correct", "agree"]},
     "advice": {"type": "boolean"},
+    "hint": {"type": ["string", "null"]},
     "updates": {"type": "array", "items": _object({
         "field": {"type": "string", "enum": list(TOPICS)},
         "value": {"type": ["number", "null"]},
@@ -91,8 +92,7 @@ def clean(answer, topic, text):
 
     intent = answer["intent"]
     if intent == "nothing_to_report":
-        # "No." to symptoms. flow.py moves on and leaves the field empty when it gets a skip.
-        return {"intent": "skip", "advice": answer["advice"], "updates": []}
+        return {"intent": "none", "advice": answer["advice"], "updates": []}
 
     updates = {}
     for item in answer["updates"]:
@@ -105,7 +105,11 @@ def clean(answer, topic, text):
 
     if intent == "answer" and not updates:
         intent = "clarify"  # nothing it said could be traced to the reply
-    return {"intent": intent, "advice": answer["advice"], "updates": list(updates.values())}
+    proposal = {"intent": intent, "advice": answer["advice"], "updates": list(updates.values())}
+    hint = find_quote(text, answer.get("hint") or "")
+    if hint and "symptoms" not in updates:
+        proposal["hint"] = hint
+    return proposal
 
 
 def supported_value(item, quote, text):

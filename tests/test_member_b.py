@@ -24,8 +24,8 @@ def update(field, value, quote, start=None, end=None, awake=None, add=False):
     return {"field": field, "value": value, "quote": quote, "add": add, "from": start, "to": end, "awake_minutes": awake}
 
 
-def answer(*updates, intent="answer", advice=False, danger="none"):
-    return {"danger": danger, "intent": intent, "advice": advice, "updates": list(updates)}
+def answer(*updates, intent="answer", advice=False, danger="none", hint=None):
+    return {"danger": danger, "hint": hint, "intent": intent, "advice": advice, "updates": list(updates)}
 
 
 def one(field, value, quote):
@@ -112,6 +112,40 @@ KNEE = ("My knee hurts.", one("symptoms", None, "My knee hurts."))
 
 
 class MemberBTests(unittest.TestCase):
+    def test_a_hint_leads_to_a_question_about_it(self):
+        text = "Okay, but something feels off."
+        view = chat((text, answer(update("mood", 3, "Okay"), hint="something feels off")), SKIP, SKIP)
+        self.assertEqual(view["topic"], "symptoms")
+        self.assertIn("You said “something feels off”", view["message"])
+
+    def test_a_hint_at_the_summary_reopens_symptoms(self):
+        view = chat(SKIP, SKIP, SKIP, KNEE, ("Yes, but I feel strange.", answer(intent="agree", hint="I feel strange")))
+        self.assertEqual((view["state"], view["topic"]), ("ask", "symptoms"))
+        self.assertEqual(view["draft"]["symptoms"], "My knee hurts.")
+
+    def test_an_invented_hint_is_dropped(self):
+        got = extract_with(answer(update("mood", 3, "Okay"), hint="I feel dizzy"), "mood", "Okay, I suppose")
+        self.assertNotIn("hint", got)
+
+    def test_real_pain_leads_to_a_question_about_where(self):
+        view = chat(SKIP, ("7", None), SKIP)
+        self.assertIn("Where does it hurt", view["message"])
+        view = chat(SKIP, ("7", None), SKIP, ("No.", None))
+        self.assertEqual(view["topic"], "symptoms")                     # asked once more, because pain is 7
+        view = chat(SKIP, ("7", None), SKIP, ("No.", None), ("No.", None))
+        self.assertEqual((view["state"], view["draft"]["symptoms"]), ("review", None))
+        view = chat(SKIP, ("2", None), SKIP, ("No.", None))
+        self.assertEqual(view["state"], "review")                       # not for mild pain
+
+    def test_a_symptom_mentioned_early_is_kept_and_followed_up(self):
+        early = ("Low, my knee hurts.", answer(update("mood", 2, "Low"), update("symptoms", None, "my knee hurts")))
+        view = chat(early, SKIP, SKIP)
+        self.assertIn("You mentioned “my knee hurts”", view["message"])
+        for reply, kept in ((("No.", None), "my knee hurts"), (SKIP, "my knee hurts"),
+                            (("Also a cough.", one("symptoms", None, "Also a cough.")), "my knee hurts Also a cough.")):
+            view = chat(early, SKIP, SKIP, reply)
+            self.assertEqual((view["state"], view["draft"]["symptoms"]), ("review", kept))
+
     def test_an_extra_symptom_is_added_and_not_swapped_in(self):
         text = "I also have a cough."
         view = chat(SKIP, SKIP, SKIP, KNEE, (text, answer(update("symptoms", None, text, add=True), intent="correct")))
@@ -167,7 +201,7 @@ class MemberBTests(unittest.TestCase):
                     got = b.extract(topic, text, {})
                     Proposal.model_validate(got)
                     self.assertEqual(got["updates"], [{"field": topic, "value": value, "quote": text}])
-            self.assertEqual(b.extract("symptoms", "No.", {})["intent"], "skip")
+            self.assertEqual(b.extract("symptoms", "No.", {})["intent"], "none")
 
     def test_anything_more_than_a_plain_answer_goes_to_the_ai(self):
         for topic, text in [("mood", "Not good"), ("mood", "Good, but my chest is tight"), ("pain", "3 or 4"), ("pain", "7 hours"),

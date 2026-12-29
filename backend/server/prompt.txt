@@ -34,6 +34,10 @@ UPDATES
 ADVICE
 - true if they ask about medicine, treatment, a cause or a diagnosis. Otherwise false. Never answer the question.
 
+HINT
+- Their exact words if they suggest something is wrong with their body but don't say what, such as "I just feel off" or "something kept waking me up". The chat will ask them to say more.
+- null if they name the symptom, because that goes in updates. null for an ordinary mood, a pain score or poor sleep by itself.
+
 EXAMPLES
 These are made up. Learn the pattern, not the words.
 
@@ -41,6 +45,8 @@ Topic mood
 - "Can't complain." -> answer, mood 4
 - "Been better, been worse." -> answer, mood 3
 - "Really down since the weekend." -> answer, mood 2
+- "Okay, but my stomach has been odd all day." -> answer, mood 3, hint null, symptoms quote "my stomach has been odd all day."
+- "Alright, though I don't feel quite myself." -> answer, mood 3, hint "I don't feel quite myself"
 
 Topic pain
 - "Worse than on Sunday." -> clarify, no updates

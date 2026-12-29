@@ -46,9 +46,12 @@ class Update(StrictModel):
 
 
 class Proposal(StrictModel):
-    intent: Literal["answer", "clarify", "skip", "correct", "agree"]
+    intent: Literal["answer", "clarify", "skip", "none", "correct", "agree"]  # none: they have no symptoms
     advice: bool
     updates: list[Update] = Field(max_length=4)
     # An emergency said in other words, such as "my chest feels tight". The AI only
     # flags it. The message the patient sees is still fixed text in safety.py.
     danger: Literal["none", "emergency", "self_harm"] = "none"
+    # The patient's words if they hint at a symptom without naming it, such as
+    # "something feels off". The chat then asks them to say more.
+    hint: str | None = Field(default=None, max_length=1000)
