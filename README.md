@@ -57,7 +57,7 @@ With the app running, from the main folder:
     python -m playwright install chromium
     python recording/record.py
 
-It types the replies into the live app, adds captions below it, and saves `recording/walkthrough.webm`.
+It types the replies into the live app, adds captions below it, and saves `recording/walkthrough.webm`. Add `--evidence "..."` to show your measured results near the end.
 
 ## Limits
 

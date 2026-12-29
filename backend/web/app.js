@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 
 const NAMES = { mood: "Mood", pain: "Pain", sleep_hours: "Sleep", symptoms: "Symptoms" };
 const MOODS = { 1: "Very low", 2: "Low", 3: "Okay", 4: "Good", 5: "Very good" };
+const REFER = "Please ask your care team about that.";
 const RECORD_FIELDS = ["mood", "pain", "sleep_hours", "symptoms", "confirmed"];
 
 let said = {};        // the reply that set each answer, so the patient can check it
@@ -21,6 +22,14 @@ function bubble(who, text) {
   const p = el("p", who, text);
   $("chat").append(p);
   return p;
+}
+
+// The care-team line gets its own bubble, before the next question. Returns the first bubble.
+function say(message) {
+  if (!message.startsWith(REFER + " ")) return bubble("bot", message);
+  const first = bubble("bot", REFER);
+  bubble("bot", message.slice(REFER.length + 1));
+  return first;
 }
 
 // Values in plain words. null means no answer, and 0 is a real answer.
@@ -48,10 +57,10 @@ function show(view) {
   $("stopped").hidden = !stopped;
   $("slots").hidden = state !== "ask";
   $("form").hidden = over;
-  $("again").hidden = !over;
+  $("again").hidden = state !== "done";                    // a stop shows only its message. Reload to start again.
   if (stopped) return showStop(view.message);
 
-  const line = bubble("bot", view.message);
+  const line = say(view.message);
   $("skip").hidden = state !== "ask";
   $("label").textContent = state === "review" ? "Say yes, or what to change" : "Your answer";
   showSlots(view);
@@ -99,10 +108,10 @@ function summarySheet(draft) {
     line.append(left, change);
     sheet.append(line);
   }
-  const yes = el("button", "primary", "Yes, this is right");
+  const yes = el("button", "primary", "Yes, confirm");
   yes.type = "button";
   yes.id = "confirm";
-  yes.onclick = () => press(() => checkin.confirm(), "Yes, this is right");
+  yes.onclick = () => press(() => checkin.confirm(), "Yes, confirm");
   sheet.append(yes);
   return sheet;
 }
@@ -136,7 +145,9 @@ function problem(error) {
     $("again").hidden = false;
     return;
   }
-  bubble("bot", "That didn’t go through. Please send it again, or skip this question.");
+  bubble("bot", shown.state === "ask"
+    ? "That didn’t go through. Nothing was lost. Please try again, or skip this question."
+    : "That didn’t go through. Nothing was lost. Please try again.");
   $("form").scrollIntoView({ block: "end" });
 }
 
@@ -156,6 +167,7 @@ async function send(text) {
   const before = checkin.view, line = bubble("you", text), wait = bubble("wait", "Reading your answer…");
   if (before.state === "ask") $("form").scrollIntoView({ block: "end" });
   else line.scrollIntoView({ block: "center" });
+  $("send").textContent = "Send";
   setPending(1);
   try {
     const view = await checkin.reply(text);
@@ -172,6 +184,7 @@ async function send(text) {
     wait.remove();
     line.remove();
     giveBack(text);
+    $("send").textContent = "Try again";
     problem(error);
   }
   setPending(-1);
