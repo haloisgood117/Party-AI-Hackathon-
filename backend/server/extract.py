@@ -7,8 +7,9 @@
         "updates": [{"field": "pain", "value": 9, "quote": "Okay, 9."}]}
 
 What happens inside:
-    1. ask_gemini() gets the model's reading of the reply.
-    2. clean() drops anything the patient did not say, works out sleep from
+    1. plain_answer() reads replies such as "7" or "Low." without the AI, to save requests.
+    2. ask_gemini() gets the model's reading of everything else.
+    3. clean() drops anything the patient did not say, works out sleep from
        times, and returns the exact shape of Proposal in schemas.py.
 
 It only proposes. flow.py checks the ranges and decides what to save, so a pain
@@ -24,11 +25,16 @@ from google import genai
 from google.genai import errors
 
 from .evidence import find_quote, hours_between, hours_were_said, numbers_in
+from .plain import plain_answer
 from .schemas import TOPICS
 
 load_dotenv()  # reads GEMINI_API_KEY from a .env file in backend/ or the repo's main folder
 
-MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+# Google counts free requests separately for each model. If the first is out of
+# requests, the next one answers, so the patient doesn't have to wait.
+FREE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+MODEL = os.environ.get("GEMINI_MODEL") or FREE_MODELS[0]
+BACKUP_MODELS = [model for model in FREE_MODELS if model != MODEL]
 PROMPT = (Path(__file__).parent / "prompt.txt").read_text(encoding="utf-8")
 TIMEOUT_SECONDS = 12  # shorter than the 15 seconds main.py waits
 
@@ -57,14 +63,20 @@ MODEL_ANSWER = _object({
 class ExtractError(Exception):
     """No usable answer. The code says why: no_key, bad_key, bad_model, busy, timeout, unavailable or bad_answer."""
 
-    def __init__(self, code):
+    def __init__(self, code, daily=False):
         super().__init__(code)
         self.code = code
+        self.daily = daily  # with "busy": True if the whole day's requests are used up
 
 
 def extract(topic, text, draft):
     """topic is mood, pain, sleep_hours, symptoms or review. draft is the record so far."""
-    message = json.dumps({"topic": topic, "recorded_so_far": draft, "reply": text}, ensure_ascii=False)
+    return plain_answer(topic, text) or extract_with_ai(topic, text, draft)
+
+
+def extract_with_ai(topic, text, draft):
+    """Always asks the AI. The accuracy checks in eval/ use this."""
+    message = json.dumps({"topic": topic, "recorded_symptoms": draft.get("symptoms"), "reply": text}, ensure_ascii=False)
     answer = ask_gemini(message)
     try:
         return clean(json.loads(answer), topic, text)
@@ -118,14 +130,26 @@ def supported_value(item, quote, text):
 
 
 def ask_gemini(message):
-    """The only function that knows which AI is used."""
+    """Ask the main model, or a backup if the main one is out of requests."""
+    for model in [MODEL, *BACKUP_MODELS]:
+        try:
+            return call_model(model, message)
+        except ExtractError as error:
+            if error.code != "busy":
+                raise
+            out_of_requests = error
+    raise out_of_requests
+
+
+def call_model(model, message):
+    """The only function that talks to Gemini. One call is one request."""
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         raise ExtractError("no_key")
     client = genai.Client(api_key=key, http_options={"timeout": TIMEOUT_SECONDS * 1000})
     try:
         response = client.models.generate_content(
-            model=MODEL,
+            model=model,
             contents=message,
             config={
                 "system_instruction": PROMPT,
@@ -136,8 +160,10 @@ def ask_gemini(message):
         )
     except Exception as error:  # the network and the AI service fail in many ways
         code = _error_code(error)
-        print(f"AI error: {code} ({type(error).__name__})")  # never print the patient's words
-        raise ExtractError(code) from None
+        daily = code == "busy" and "PerDay" in str(error)
+        # Never print the error itself or the patient's words.
+        print(f"AI error: {code} ({type(error).__name__}) {model}{', daily limit reached' if daily else ''}")
+        raise ExtractError(code, daily) from None
     if not response.candidates or response.candidates[0].finish_reason != "STOP":
         raise ExtractError("bad_answer")  # cut short or blocked
     return response.text

@@ -27,7 +27,7 @@ UPDATES
 - If they correct themselves, use the last thing they said.
 - If the topic is unclear or skipped, leave it out of updates.
 - symptoms: value is null and quote is the whole phrase, with where and since when, and its full stop. Leave out questions, but if they only put a symptom as a question, such as "Feverish?", quote it without the question mark. A pain score, a mood or hours of sleep is not a symptom. If they say "nothing new", quote it, because an older symptom may still be there.
-- add is true only for a symptom that comes on top of those in recorded_so_far, such as "I also have a cough". It is false if they are replacing or correcting one.
+- add is true only for a symptom that comes on top of recorded_symptoms, such as "I also have a cough". It is false if they are replacing or correcting one.
 - Sleep given as times: value is null, and from and to are 24-hour HH:MM, with awake_minutes. Do not do the arithmetic. Bedtimes are in the evening or at night and wake times are in the morning, unless they say otherwise.
 - For everything else, from, to and awake_minutes are null.
 

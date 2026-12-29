@@ -9,9 +9,10 @@ import sys
 
 from fastapi.testclient import TestClient
 
+from server.extract import extract
 from server.main import create_app
 
-from .common import HERE, heading, save, slow_extract
+from .common import HERE, begin, save, stop_early
 
 PATIENTS = json.loads((HERE / "patients.json").read_text(encoding="utf-8"))
 EXPECTED = json.loads((HERE / "expected.json").read_text(encoding="utf-8"))
@@ -20,7 +21,7 @@ MAX_TURNS = 20
 
 def play(patient, extractor):
     """Type one patient's replies into a new check-in. Return the last view and what was said."""
-    server = TestClient(create_app(extractor, timeout=30))  # allows for the wait between calls
+    server = TestClient(create_app(extractor, timeout=120))  # allows for the wait between calls
     view = server.post("/api/start", json={}).json()
     log, asked, corrected = [], {}, False
     for _ in range(MAX_TURNS):
@@ -51,19 +52,21 @@ def matches(name, view):
 
 
 def main(wanted):
-    heading()
+    begin()
     chosen = [p for p in PATIENTS if not wanted or p["id"] in wanted]
     results, passed = [], 0
     for patient in chosen:
         name = patient["id"]
-        view, log = play(patient, slow_extract)
+        view, log = play(patient, extract)
+        if stop_early():
+            break
         ok = matches(name, view)
         passed += ok
         print(f"{name:4} {'match' if ok else 'DIFFERENT':10} {json.dumps(view['record'] or view['state'], ensure_ascii=False)}")
         if not ok:
             print(f"{'':15} expected: {json.dumps(EXPECTED[name], ensure_ascii=False)}")
         results.append({"patient": name, "match": ok, "state": view["state"], "record": view["record"], "log": log})
-    print(f"\n{passed} of {len(chosen)} match")
+    print(f"\n{passed} of {len(results)} match")
     save("patients", results)
 
 

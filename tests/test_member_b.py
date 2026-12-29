@@ -158,6 +158,35 @@ class MemberBTests(unittest.TestCase):
     def test_12_is_passed_on_and_not_changed_to_10(self):
         self.assertEqual(extract_with(one("pain", 12, "12."), "pain", "12.")["updates"][0]["value"], 12)
 
+    def test_plain_answers_use_no_ai_request(self):
+        with patch.object(b, "ask_gemini", side_effect=AssertionError("the AI was called")):
+            for topic, text, value in [
+                    ("mood", "Low.", 2), ("mood", "very good", 5), ("pain", "Zero.", 0), ("pain", "12.", 12), ("pain", "3/10", 3),
+                    ("pain", "5 out of 10", 5), ("sleep_hours", "7.5", 7.5), ("sleep_hours", "Eight hours.", 8)]:
+                with self.subTest(text):
+                    got = b.extract(topic, text, {})
+                    Proposal.model_validate(got)
+                    self.assertEqual(got["updates"], [{"field": topic, "value": value, "quote": text}])
+            self.assertEqual(b.extract("symptoms", "No.", {})["intent"], "skip")
+
+    def test_anything_more_than_a_plain_answer_goes_to_the_ai(self):
+        for topic, text in [("mood", "Not good"), ("mood", "Good, but my chest is tight"), ("pain", "3 or 4"), ("pain", "7 hours"),
+                            ("pain", "-2"), ("sleep_hours", "90 minutes"), ("sleep_hours", "7?"), ("symptoms", "No, but I feel faint"),
+                            ("symptoms", "None. Should I stop my pills?"), ("review", "5")]:
+            with self.subTest(text):
+                self.assertIsNone(b.plain_answer(topic, text))
+
+    def test_a_backup_model_answers_when_the_first_is_out_of_requests(self):
+        def call(model, message):
+            asked.append(model)
+            if len(asked) == 1:
+                raise b.ExtractError("busy", daily=True)
+            return "from the backup"
+        asked = []
+        with patch.object(b, "call_model", call), patch.object(b, "BACKUP_MODELS", ["backup"]):
+            self.assertEqual(b.ask_gemini("{}"), "from the backup")
+        self.assertEqual(asked, [b.MODEL, "backup"])
+
     def test_everyday_ways_of_saying_a_number(self):
         for topic, text, value in [
                 ("pain", "It doesn’t hurt today.", 0), ("pain", "I’m pain free.", 0), ("pain", "Nothing, I feel fine.", 0),
@@ -192,12 +221,12 @@ class MemberBTests(unittest.TestCase):
     def test_broken_answers_are_errors(self):
         for raw in ("not json", "{}", "null", '{"intent":"answer","advice":false,"updates":[{"field":"pain"}]}'):
             with self.subTest(raw), self.assertRaises(b.ExtractError) as caught:
-                extract_with(raw, "pain", "3.")
+                extract_with(raw, "pain", "Maybe a 3.")
             self.assertEqual(caught.exception.code, "bad_answer")
 
     def test_missing_key_is_an_error(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": ""}), self.assertRaises(b.ExtractError) as caught:
-            b.extract("pain", "3.", {})
+            b.extract("pain", "Maybe a 3.", {})
         self.assertEqual(caught.exception.code, "no_key")
 
     def test_the_simple_rule_scores_5_of_10(self):

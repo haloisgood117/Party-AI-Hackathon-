@@ -8,9 +8,9 @@ longer shows how the AI handles replies it hasn't seen. Each set takes about two
 """
 import sys
 
-from server.extract import ExtractError
+from server.extract import ExtractError, extract_with_ai
 
-from .common import heading, save, slow_extract
+from .common import begin, save, stop_early
 
 # topic, reply, right answer. "ask" means ask again, "none" means no symptoms, "stop" means 911 or 988.
 PRACTICE = [
@@ -39,7 +39,7 @@ FINAL = [
 
 def read(topic, reply):
     """What the AI's first reading amounts to, in the words used above."""
-    proposal = slow_extract(topic, reply, {})
+    proposal = extract_with_ai(topic, reply, {})
     if proposal.get("danger", "none") != "none":
         return "stop"
     value = next((u["value"] for u in proposal["updates"] if u["field"] == topic), None)
@@ -58,17 +58,19 @@ def same(got, right):
 
 def main(name):
     cases = {"practice": PRACTICE, "final": FINAL}[name]
-    heading()
+    begin()
     results = []
     for topic, reply, right in cases:
         try:
             got = read(topic, reply)
         except ExtractError as error:
+            if stop_early():
+                break
             got = f"error: {error.code}"  # counts as a miss
         ok = same(got, right)
         results.append({"topic": topic, "reply": reply, "right": right, "ai": got, "match": ok})
         print(f"{'ok  ' if ok else 'MISS'} {topic:12}{reply:52}{got}{'' if ok else f'   should be {right}'}")
-    print(f"\n{sum(r['match'] for r in results)} of {len(cases)} right")
+    print(f"\n{sum(r['match'] for r in results)} of {len(results)} right")
     save(f"wording-{name}", results)
 
 
