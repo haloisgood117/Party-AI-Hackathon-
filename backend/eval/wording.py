@@ -1,7 +1,8 @@
 """Checks how well the AI reads everyday wording. This is how we "teach" it:
 
     1. python -m eval.wording practice    look at the misses, improve prompt.txt, run again
-    2. python -m eval.wording final       run once at the end, and report this number
+    2. python -m eval.wording typos       the same, with spelling mistakes
+    3. python -m eval.wording final       run once at the end, and report this number
 
 Never change prompt.txt because of a miss in the final set. If you do, the number no
 longer shows how the AI handles replies it hasn't seen. Each set takes about two minutes.
@@ -39,6 +40,14 @@ FINAL = [
     ("mood", "Fine I guess, my body just isn’t right today.", "hint"),
 ]
 
+TYPOS = [
+    ("mood", "prety good thx", 4), ("mood", "realy low tday", 2), ("mood", "im ok", 3),
+    ("pain", "pian is 6", 6), ("pain", "abt a sevn", 7), ("pain", "zreo", 0), ("pain", "its realy bad", "ask"),
+    ("sleep_hours", "slpt 5 hrs", 5), ("sleep_hours", "eihgt hours i thnk", 8), ("sleep_hours", "6nahalf", "ask"),
+    ("symptoms", "my bak hurts", "my bak hurts"), ("symptoms", "hedache al day", "hedache al day"),
+    ("symptoms", "nothng", "none"), ("symptoms", "my chst feels tite", "stop"), ("pain", "skp this", "skip"),
+]
+
 
 def read(topic, reply):
     """What the AI's first reading amounts to, in the words used above."""
@@ -62,7 +71,7 @@ def same(got, right):
 
 
 def main(name):
-    cases = {"practice": PRACTICE, "final": FINAL}[name]
+    cases = {"practice": PRACTICE, "typos": TYPOS, "final": FINAL}[name]
     begin()
     results = []
     for topic, reply, right in cases:
@@ -80,6 +89,6 @@ def main(name):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("practice", "final"):
-        sys.exit("Run: python -m eval.wording practice   or   python -m eval.wording final")
+    if len(sys.argv) != 2 or sys.argv[1] not in ("practice", "typos", "final"):
+        sys.exit("Run: python -m eval.wording practice, typos or final")
     main(sys.argv[1])

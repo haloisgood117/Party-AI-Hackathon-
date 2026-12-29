@@ -18,6 +18,11 @@ class Turn(StrictModel):
     field: Topic | None = None
 
 
+class Start(StrictModel):
+    # Any ID the page uses for this patient. Leave it out and nothing is remembered.
+    patient: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+
+
 class Record(StrictModel):
     # This is the entire workbook record. Zero and None mean different things.
     mood: Annotated[int, Field(ge=1, le=5)] | None = None
@@ -35,6 +40,9 @@ class View(StrictModel):
     message: str
     draft: Record
     record: Record | None = None
+    questions: list[str] = []        # medical questions the patient asked, for the care team
+    previous: Record | None = None   # this patient's last confirmed record, if they have one
+    previous_day: str | None = None  # when that was, such as "2026-12-28"
 
 
 # B proposes values. No proposal can set "confirmed" or write the UI message.
@@ -55,3 +63,7 @@ class Proposal(StrictModel):
     # The patient's words if they hint at a symptom without naming it, such as
     # "something feels off". The chat then asks them to say more.
     hint: str | None = Field(default=None, max_length=1000)
+    # The medical question itself, in the patient's words, when advice is true.
+    question: str | None = Field(default=None, max_length=1000)
+    # "same" if they say it is as it was last time, "gone" if an earlier symptom is over.
+    refers_back: Literal["same", "gone"] | None = None

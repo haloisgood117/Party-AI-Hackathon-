@@ -8,7 +8,10 @@
 const checkin = {
   view: null,
 
-  start() { return this.send('/api/start', {}); },
+  // To remember a patient between check-ins, open the page with ?patient=any-id. Use made-up patients only.
+  patient: new URLSearchParams(location.search).get('patient'),
+
+  start() { return this.send('/api/start', this.patient ? { patient: this.patient } : {}); },
   reply(text) { return this.turn({ action: 'reply', text }); },       // anything the patient types
   skip() { return this.turn({ action: 'skip' }); },                   // the Skip button
   confirm() { return this.turn({ action: 'confirm' }); },             // the Confirm button on the summary

@@ -4,6 +4,13 @@ import re
 NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
                 "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
                 "seventeen", "eighteen", "nineteen"]
+# Longer number words with one letter missing or two swapped, such as "sevn" or "eihgt".
+MISSPELLED = {}
+for _n, _word in enumerate(NUMBER_WORDS):
+    if len(_word) >= 5:
+        for _i in range(len(_word)):
+            MISSPELLED[_word[:_i] + _word[_i + 1:]] = _n
+            MISSPELLED[_word[:_i] + _word[_i + 1:_i + 2] + _word[_i] + _word[_i + 2:]] = _n
 TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "ninety": 90}
 
 # Ways to say zero without a number. "It doesn't hurt much" is not one of them.
@@ -43,6 +50,7 @@ def numbers_in(text):
         if re.search(rf"\b{word}\b", text):
             numbers.add(ten)
         numbers |= {ten + n for n in range(1, 10) if re.search(rf"\b{word}[- ]{NUMBER_WORDS[n]}\b", text)}
+    numbers |= {MISSPELLED[word] for word in re.findall(r"[a-z]+", text) if word in MISSPELLED}
     if ZERO.search(text.strip()):
         numbers.add(0)
     if re.search(r"\ban hour\b", text):

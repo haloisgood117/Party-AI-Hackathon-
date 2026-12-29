@@ -1,4 +1,5 @@
 """Pure session rules. No HTTP, model calls, API keys or patient scripts."""
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import re
 from time import monotonic
@@ -13,6 +14,7 @@ from .safety import REFER, SELF_HARM_STOP, STOP, advice_question
 # the AI ever giving medical advice. Keep the words "pain", "sleep", "symptoms",
 # "summary" and "whole number" where they are: recording/record.py looks for them.
 GREETING = "Hello, and thank you for checking in. How are you feeling today?"
+WELCOME_BACK = "Welcome back, it’s good to hear from you again. How are you feeling today?"
 QUESTIONS = {
     "mood": "How are you feeling today?",
     "pain": "How bad is your pain right now, from 0 to 10? 0 means none at all.",
@@ -46,6 +48,8 @@ def thanks(topic, value):
     return "Thank you for telling me about that."
 
 
+SAME = {"yes", "yep", "yeah", "same", "the same", "yes, the same", "still the same", "yes, still the same"}
+MOODS = {1: "very low", 2: "low", 3: "okay", 4: "good", 5: "very good"}
 YES = {"yes", "yep", "yes, that's right", "yes, finally", "correct", "confirm"}
 
 
@@ -59,15 +63,29 @@ class Session:
     skipped: set[str] = field(default_factory=set)
     message: str = GREETING
     symptoms_asked: bool = False       # the symptoms question has had its answer
-    asked_where: bool = False          # we have asked where the pain is
+    asked_where: bool = False          # they said no symptoms, and we asked where the pain is
     hint: str | None = None            # words that sounded like a symptom, such as "something feels off"
+    questions: list[str] = field(default_factory=list)  # medical questions for the care team
+    previous: Record | None = None     # their last confirmed record, if we remember one
+    previous_day: str | None = None
+    offered: int | float | None = None # last time's value, waiting for a "yes, the same"
+    on_done: Callable | None = None    # called with the record once it is confirmed
     busy: bool = False
     last_used: float = field(default_factory=monotonic)
 
     def view(self) -> View:
         return View(session_id=self.id, revision=self.revision, state=self.state,
                     topic=self.topic, message=self.message, draft=self.draft,
-                    record=self.draft if self.state == "done" else None)
+                    record=self.draft if self.state == "done" else None,
+                    questions=self.questions, previous=self.previous, previous_day=self.previous_day)
+
+    def welcome_back(self, day, record):
+        self.previous, self.previous_day, self.message = record, day, WELCOME_BACK
+
+    def known(self):
+        """What Member B's extractor is told: the draft, and the symptom we are asking about from last time."""
+        asking = self.topic == "symptoms" and not self.symptoms_asked and not self.draft.symptoms and not self.hint
+        return {**self.draft.model_dump(), "last_symptoms": self.previous.symptoms if asking and self.previous else None}
 
     def show(self, state, topic, message) -> View:
         self.state, self.topic, self.message = state, topic, message
@@ -78,6 +96,7 @@ class Session:
         self.draft = Record()
         self.skipped.clear()
         self.hint = None
+        self.questions.clear()
         return self.show("stopped", None, message)
 
     def advance(self, prefix="") -> View:
@@ -99,8 +118,10 @@ class Session:
             return f"You mentioned “{self.draft.symptoms.rstrip('. ')}”. Do you have any other symptoms?"
         if self.hint:
             return f"You said “{self.hint.rstrip('. ')}”. Could you tell me more about that, or any other symptoms?"
+        if self.previous and self.previous.symptoms:
+            return (f"Last time you mentioned “{self.previous.symptoms.rstrip('. ')}”. Is that still bothering you, "
+                    "and do you have any other symptoms?")
         if (self.draft.pain or 0) >= WORTH_ASKING_WHERE:
-            self.asked_where = True
             return f"You put your pain at {self.draft.pain}. Where does it hurt, and do you have any other symptoms?"
         return QUESTIONS["symptoms"]
 
@@ -119,8 +140,8 @@ class Session:
     def no_symptoms(self, prefix="") -> View:
         """They said they have none. If they are in pain, ask once where it is."""
         first_time = not self.symptoms_asked
-        if first_time and not self.draft.symptoms and (self.draft.pain or 0) >= WORTH_ASKING_WHERE and not self.hint:
-            self.hint = f"pain {self.draft.pain}"
+        if first_time and not self.draft.symptoms and (self.draft.pain or 0) >= WORTH_ASKING_WHERE and not self.asked_where:
+            self.asked_where = True
             return self.show("ask", "symptoms", f"{prefix}Okay. You put your pain at {self.draft.pain}, so where do you feel it? "
                                                 "You can also say skip if you’d rather not say.")
         self.symptoms_asked = True
@@ -128,10 +149,38 @@ class Session:
             self.draft = self.draft.model_copy(update={"symptoms": None, "confirmed": None})
         return self.advance(prefix + "Okay, thank you. ")
 
+    def look_back(self, target, result, prefix):
+        """They compared with last time. Never assume: offer last time's value and let them say yes."""
+        before = self.previous
+        if not result.refers_back or not before or target is None:
+            return None
+        if target == "symptoms":
+            if self.symptoms_asked or not before.symptoms or self.draft.symptoms:
+                return None
+            if result.refers_back == "gone":
+                return None if result.updates else self.no_symptoms(prefix)
+            new = [item.value for item in result.updates if item.field == "symptoms" and item.quote == item.value]
+            self.draft = self.draft.model_copy(update={"symptoms": " ".join([before.symptoms, *new]), "confirmed": None})
+            self.symptoms_asked = True
+            return self.advance(f"{prefix}Thank you, I’ve noted that it’s still there. ")
+        value = getattr(before, target)
+        if result.refers_back != "same" or result.updates or value is None:
+            return None
+        self.offered = value
+        words = {"mood": MOODS.get(value), "pain": f"{value} out of 10", "sleep_hours": f"{value:g} hours"}[target]
+        return self.show("ask", target, f"{prefix}Last time you said {words}. Is it the same today? Say yes, or tell me what’s different.")
+
     def local_action(self, turn: Turn) -> View | None:
         """Return a response for explicit controls, or None to ask B."""
         text = turn.text.casefold().strip().replace("’", "'").rstrip(".!")
         target = turn.field or self.topic
+        offered, self.offered = self.offered, None
+        if offered is not None and turn.action == "reply" and not turn.field:
+            if text in SAME:
+                self.draft = self.draft.model_copy(update={target: offered, "confirmed": None})
+                return self.advance(f"{thanks(target, offered)} ")
+            if text in {"no", "nope"}:
+                return self.retry(target)
         if turn.action == "edit" and not text and turn.field:
             return self.show("ask", turn.field, QUESTIONS[turn.field])
         if (turn.action == "skip" and not text) or text in {"skip", "skip it", "skip it please"}:
@@ -140,6 +189,8 @@ class Session:
         typed = text in YES and turn.action in {"reply", "confirm"}
         if self.state == "review" and not turn.field and (clicked or typed):
             self.draft = self.draft.model_copy(update={"confirmed": "Yes"})
+            if self.on_done:
+                self.on_done(self.draft)
             return self.show("done", None, FINISHED)
         if self.state == "review" and text in {"no", "nope"}:
             return self.show("review", None, "No problem. Which answer would you like to change?")
@@ -154,6 +205,11 @@ class Session:
         target = turn.field or self.topic
         self.hint = result.hint or self.hint
         prefix = REFER + " " if result.advice or advice_question(turn.text) else ""
+        if (result.advice or advice_question(turn.text)) and len(self.questions) < 5:
+            self.questions.append(result.question or turn.text)
+        back = self.look_back(target, result, prefix)
+        if back:
+            return back
         if result.intent == "skip" and not result.updates:
             return self.skip(target, prefix)
         if result.intent == "none" and target == "symptoms":

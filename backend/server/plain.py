@@ -10,10 +10,11 @@ from .evidence import NUMBER_WORDS
 
 MOODS = {"very low": 1, "low": 2, "okay": 3, "ok": 3, "good": 4, "very good": 5}
 NO_SYMPTOMS = {"no", "nope", "none", "no symptoms", "nothing"}
+STILL = {"yes", "yep", "yeah", "still", "yes still", "yes, still", "it is", "yes it is", "yes, it is", "same", "the same"}
 NUMBER = r"(\d+(?:\.\d+)?|" + "|".join(NUMBER_WORDS) + ")"
 
 
-def plain_answer(topic, text):
+def plain_answer(topic, text, last_symptoms=None):
     """The same shape as extract(), or None if the AI should read this reply."""
     quote = text.strip()
     words = " ".join(quote.lower().rstrip(".! ").split())
@@ -21,6 +22,8 @@ def plain_answer(topic, text):
 
     if topic == "symptoms" and words in NO_SYMPTOMS:
         return {"intent": "none", "advice": False, "updates": []}
+    if topic == "symptoms" and last_symptoms and words in STILL:
+        return {"intent": "answer", "advice": False, "updates": [], "refers_back": "same"}
     if topic == "mood":
         value = MOODS.get(words)
     if topic == "pain":

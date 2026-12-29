@@ -9,9 +9,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from . import history
 from .flow import Session
 from .safety import NOTICE, must_stop
-from .schemas import Proposal, Turn, View
+from .schemas import Proposal, Record, Start, Turn, View
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 
@@ -20,6 +21,14 @@ def team_extract(topic, text, draft):
     # B owns this module. Lazy import lets Start and the stop rule work offline.
     from .extract import extract
     return extract(topic, text, draft)
+
+
+def remember(session, patient):
+    """Give the session this patient's last record, and save the new one when it is confirmed."""
+    found = history.last(patient)
+    if found:
+        session.welcome_back(found[0], Record.model_validate(found[1]))
+    session.on_done = lambda record: history.save(patient, record.model_dump())
 
 
 async def propose(extractor, topic, text, draft):
@@ -38,15 +47,24 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
     sessions: dict[str, Session] = {}
 
     @app.post("/api/start", response_model=View)
-    async def start():
+    async def start(body: Start | None = None):
         """Always create an isolated session. Drop old, idle sessions."""
         now = monotonic()
         for key, old in list(sessions.items()):
             if not old.busy and now - old.last_used > 3600:
                 del sessions[key]
         session = Session()
+        if body and body.patient:
+            remember(session, body.patient)
         sessions[session.id] = session
         return session.view()
+
+    @app.post("/api/forget")
+    async def forget(body: Start):
+        """Delete everything remembered about a patient."""
+        if body.patient:
+            history.forget(body.patient)
+        return {"forgotten": True}
 
     def conflict(session):
         # C should render this latest view instead of resending a stale action.
@@ -74,7 +92,7 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
         topic = body.field or session.topic or "review"
         try:
             result = await asyncio.wait_for(
-                propose(extractor, topic, body.text, session.draft.model_dump()),
+                propose(extractor, topic, body.text, session.known()),
                 timeout=timeout,
             )
         except Exception:

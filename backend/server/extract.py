@@ -48,7 +48,9 @@ MODEL_ANSWER = _object({
     "danger": {"type": "string", "enum": ["none", "emergency", "self_harm"]},
     "intent": {"type": "string", "enum": ["answer", "nothing_to_report", "clarify", "skip", "correct", "agree"]},
     "advice": {"type": "boolean"},
+    "question": {"type": ["string", "null"]},
     "hint": {"type": ["string", "null"]},
+    "refers_back": {"type": "string", "enum": ["same", "gone", "no"]},
     "updates": {"type": "array", "items": _object({
         "field": {"type": "string", "enum": list(TOPICS)},
         "value": {"type": ["number", "null"]},
@@ -72,12 +74,13 @@ class ExtractError(Exception):
 
 def extract(topic, text, draft):
     """topic is mood, pain, sleep_hours, symptoms or review. draft is the record so far."""
-    return plain_answer(topic, text) or extract_with_ai(topic, text, draft)
+    return plain_answer(topic, text, draft.get("last_symptoms")) or extract_with_ai(topic, text, draft)
 
 
 def extract_with_ai(topic, text, draft):
     """Always asks the AI. The accuracy checks in eval/ use this."""
-    message = json.dumps({"topic": topic, "recorded_symptoms": draft.get("symptoms"), "reply": text}, ensure_ascii=False)
+    message = json.dumps({"topic": topic, "recorded_symptoms": draft.get("symptoms"),
+                          "last_time_symptoms": draft.get("last_symptoms"), "reply": text}, ensure_ascii=False)
     answer = ask_gemini(message)
     try:
         return clean(json.loads(answer), topic, text)
@@ -92,7 +95,7 @@ def clean(answer, topic, text):
 
     intent = answer["intent"]
     if intent == "nothing_to_report":
-        return {"intent": "none", "advice": answer["advice"], "updates": []}
+        intent = "none"
 
     updates = {}
     for item in answer["updates"]:
@@ -109,6 +112,11 @@ def clean(answer, topic, text):
     hint = find_quote(text, answer.get("hint") or "")
     if hint and "symptoms" not in updates:
         proposal["hint"] = hint
+    question = find_quote(text, answer.get("question") or "")
+    if question and answer["advice"]:
+        proposal["question"] = question
+    if answer.get("refers_back") in ("same", "gone"):
+        proposal["refers_back"] = answer["refers_back"]
     return proposal
 
 
