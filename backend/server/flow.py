@@ -7,7 +7,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from .schemas import Proposal, Record, TOPICS, Turn, View
-from .safety import REFER, STOP, advice_question
+from .safety import REFER, SELF_HARM_STOP, STOP, advice_question
 
 QUESTIONS = {
     "mood": "How are you feeling today?",
@@ -47,10 +47,10 @@ class Session:
         self.revision += 1
         return self.view()
 
-    def stop(self) -> View:
+    def stop(self, message=STOP) -> View:
         self.draft = Record()
         self.skipped.clear()
-        return self.show("stopped", None, STOP)
+        return self.show("stopped", None, message)
 
     def advance(self, prefix="") -> View:
         for name in TOPICS:
@@ -86,6 +86,8 @@ class Session:
 
     def apply(self, turn: Turn, result: Proposal) -> View:
         """Validate proposals against their text, then choose the next screen."""
+        if result.danger != "none":
+            return self.stop(SELF_HARM_STOP if result.danger == "self_harm" else STOP)
         target = turn.field or self.topic
         prefix = REFER + " " if result.advice or advice_question(turn.text) else ""
         if result.intent == "skip" and not result.updates:
@@ -109,6 +111,8 @@ class Session:
                 if re.fullmatch(r"[+-]?\d+(?:\.\d+)?[.!]?", raw):
                     if float(raw.rstrip(".!")) != value:
                         return self.retry(target, prefix)
+            if name == "symptoms" and item.add and self.draft.symptoms:
+                value = f"{self.draft.symptoms} {value}"
             changes[name] = value
         try:
             candidate = Record.model_validate({**data, **changes, "confirmed": None})

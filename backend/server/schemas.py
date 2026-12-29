@@ -14,7 +14,7 @@ class Turn(StrictModel):
     session_id: str
     revision: int = Field(ge=0)
     action: Literal["reply", "edit", "skip", "confirm"] = "reply"
-    text: str = ""
+    text: str = Field(default="", max_length=1000)
     field: Topic | None = None
 
 
@@ -42,9 +42,13 @@ class Update(StrictModel):
     field: Topic
     value: int | float | str
     quote: str = Field(min_length=1)
+    add: bool = False  # a symptom on top of those already recorded, not in place of them
 
 
 class Proposal(StrictModel):
     intent: Literal["answer", "clarify", "skip", "correct", "agree"]
     advice: bool
     updates: list[Update] = Field(max_length=4)
+    # An emergency said in other words, such as "my chest feels tight". The AI only
+    # flags it. The message the patient sees is still fixed text in safety.py.
+    danger: Literal["none", "emergency", "self_harm"] = "none"

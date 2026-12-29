@@ -10,18 +10,22 @@ import os
 import unittest
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
 from eval.pain import CASES, rule
 from eval.patients import PATIENTS, matches, play
 from server import extract as b
+from server.main import create_app
+from server.safety import SELF_HARM_STOP, STOP
 from server.schemas import Proposal
 
 
-def update(field, value, quote, start=None, end=None, awake=None):
-    return {"field": field, "value": value, "quote": quote, "from": start, "to": end, "awake_minutes": awake}
+def update(field, value, quote, start=None, end=None, awake=None, add=False):
+    return {"field": field, "value": value, "quote": quote, "add": add, "from": start, "to": end, "awake_minutes": awake}
 
 
-def answer(*updates, intent="answer", advice=False):
-    return {"intent": intent, "advice": advice, "updates": list(updates)}
+def answer(*updates, intent="answer", advice=False, danger="none"):
+    return {"danger": danger, "intent": intent, "advice": advice, "updates": list(updates)}
 
 
 def one(field, value, quote):
@@ -92,7 +96,49 @@ def extract_with(model_answer, topic, text):
         return b.extract(topic, text, {})
 
 
+def chat(*turns):
+    """Type (reply, AI answer) pairs into Member A's server. Return the last view."""
+    server = TestClient(create_app(b.extract))
+    view = server.post("/api/start", json={}).json()
+    for text, model_answer in turns:
+        with patch.object(b, "ask_gemini", lambda message: json.dumps(model_answer)):
+            view = server.post("/api/turn", json={
+                "session_id": view["session_id"], "revision": view["revision"], "text": text}).json()
+    return view
+
+
+SKIP = ("skip", None)
+KNEE = ("My knee hurts.", one("symptoms", None, "My knee hurts."))
+
+
 class MemberBTests(unittest.TestCase):
+    def test_an_extra_symptom_is_added_and_not_swapped_in(self):
+        text = "I also have a cough."
+        view = chat(SKIP, SKIP, SKIP, KNEE, (text, answer(update("symptoms", None, text, add=True), intent="correct")))
+        self.assertEqual((view["state"], view["draft"]["symptoms"]), ("review", "My knee hurts. I also have a cough."))
+
+    def test_a_corrected_symptom_is_replaced(self):
+        text = "No, it’s my hip that hurts."
+        view = chat(SKIP, SKIP, SKIP, KNEE, (text, answer(update("symptoms", None, "my hip that hurts."), intent="correct")))
+        self.assertEqual(view["draft"]["symptoms"], "my hip that hurts.")
+
+    def test_an_emergency_in_other_words_stops_the_chat(self):
+        for danger, message in (("emergency", STOP), ("self_harm", SELF_HARM_STOP)):
+            with self.subTest(danger):
+                view = chat(SKIP, ("My chest feels tight.", answer(danger=danger)))
+                self.assertEqual((view["state"], view["message"], view["record"]), ("stopped", message, None))
+
+    def test_very_long_text_is_refused(self):
+        server = TestClient(create_app(b.extract))
+        view = server.post("/api/start", json={}).json()
+        turn = {"session_id": view["session_id"], "revision": 0, "text": "a" * 1001}
+        self.assertEqual(server.post("/api/turn", json=turn).status_code, 422)
+
+    def test_cannot_breathe_stops_without_the_ai(self):
+        with patch.object(b, "ask_gemini", side_effect=AssertionError("the AI was called")):
+            for text in ("I cannot breathe", "I can not  breathe", "I can`t breathe", "chest-pain", "chest, pain"):
+                self.assertEqual(chat((text, None))["state"], "stopped")
+
     def test_all_12_patients_through_member_a_server(self):
         with patch.object(b, "ask_gemini", good_ai):
             for patient in PATIENTS:
@@ -111,6 +157,23 @@ class MemberBTests(unittest.TestCase):
 
     def test_12_is_passed_on_and_not_changed_to_10(self):
         self.assertEqual(extract_with(one("pain", 12, "12."), "pain", "12.")["updates"][0]["value"], 12)
+
+    def test_everyday_ways_of_saying_a_number(self):
+        for topic, text, value in [
+                ("pain", "It doesn’t hurt today.", 0), ("pain", "I’m pain free.", 0), ("pain", "Nothing, I feel fine.", 0),
+                ("pain", "Five out of ten.", 5), ("sleep_hours", "90 minutes.", 1.5), ("sleep_hours", "Forty-five minutes", 0.75),
+                ("sleep_hours", "Half an hour.", 0.5), ("sleep_hours", "Thirteen hours!", 13), ("sleep_hours", "Not a wink.", 0),
+                ("sleep_hours", "I didn’t sleep at all.", 0), ("sleep_hours", "6 hours 20 minutes", 6.33)]:
+            with self.subTest(text):
+                self.assertEqual(extract_with(one(topic, value, text), topic, text)["updates"][0]["value"], value)
+
+    def test_vague_words_do_not_let_a_guess_through(self):
+        for topic, text, guess in [
+                ("pain", "It doesn’t hurt much.", 0), ("pain", "Nothing helps.", 0), ("pain", "It hurts.", 5),
+                ("sleep_hours", "I didn’t sleep well.", 0), ("sleep_hours", "A few minutes here and there.", 0.5),
+                ("sleep_hours", "Slept badly.", 4)]:
+            with self.subTest(text):
+                self.assertEqual(extract_with(one(topic, guess, text), topic, text)["updates"], [])
 
     def test_guesses_and_invented_quotes_are_dropped(self):
         for topic, text, model_answer in [

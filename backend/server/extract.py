@@ -23,7 +23,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors
 
-from .evidence import find_quote, hours_between, numbers_in
+from .evidence import find_quote, hours_between, hours_were_said, numbers_in
 from .schemas import TOPICS
 
 load_dotenv()  # reads GEMINI_API_KEY from a .env file in backend/ or the repo's main folder
@@ -39,12 +39,14 @@ def _object(properties):
 
 # The exact shape the model has to answer in.
 MODEL_ANSWER = _object({
+    "danger": {"type": "string", "enum": ["none", "emergency", "self_harm"]},
     "intent": {"type": "string", "enum": ["answer", "nothing_to_report", "clarify", "skip", "correct", "agree"]},
     "advice": {"type": "boolean"},
     "updates": {"type": "array", "items": _object({
         "field": {"type": "string", "enum": list(TOPICS)},
         "value": {"type": ["number", "null"]},
         "quote": {"type": "string"},
+        "add": {"type": "boolean"},
         "from": {"type": ["string", "null"]},
         "to": {"type": ["string", "null"]},
         "awake_minutes": {"type": ["number", "null"]},
@@ -71,6 +73,10 @@ def extract(topic, text, draft):
 
 
 def clean(answer, topic, text):
+    if answer["danger"] != "none":
+        # flow.py stops the chat with its own fixed message.
+        return {"intent": "answer", "advice": False, "updates": [], "danger": answer["danger"]}
+
     intent = answer["intent"]
     if intent == "nothing_to_report":
         # "No." to symptoms. flow.py moves on and leaves the field empty when it gets a skip.
@@ -82,6 +88,8 @@ def clean(answer, topic, text):
         value = supported_value(item, quote, text)
         if value is not None and field in TOPICS:
             updates[field] = {"field": field, "value": value, "quote": quote}
+            if field == "symptoms" and item["add"]:
+                updates[field]["add"] = True
 
     if intent == "answer" and not updates:
         intent = "clarify"  # nothing it said could be traced to the reply
@@ -95,13 +103,13 @@ def supported_value(item, quote, text):
     if item["field"] == "symptoms":
         return None if "?" in quote else quote
 
-    value, said = item["value"], numbers_in(text)
+    value = item["value"]
     if item["field"] == "sleep_hours":
         if item.get("from") and item.get("to"):
             value = hours_between(item["from"], item["to"], item.get("awake_minutes"), text)
-        elif value is not None and value != 0.5 and int(value) not in said:
+        elif value is not None and not hours_were_said(value, text):
             return None
-    if item["field"] == "pain" and value not in said:
+    if item["field"] == "pain" and value not in numbers_in(text):
         return None  # a guess, such as 8 for "It's bad."
     if value is None:
         return None
