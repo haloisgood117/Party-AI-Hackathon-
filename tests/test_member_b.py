@@ -19,10 +19,13 @@ from eval.pain import CASES, rule
 from eval.patients import PATIENTS, matches, play
 from server import extract as b
 from server import history
+from server.flow import Session
 from server.main import create_app
+from server.messages import OFF_SCALE, RETRY
 from server.patient_id import find_patient_id
+from server.plain import plain_answer
 from server.safety import SELF_HARM_STOP, STOP, must_stop
-from server.schemas import Proposal
+from server.schemas import Proposal, Turn
 
 
 def update(field, value, quote, start=None, end=None, awake=None, add=False):
@@ -175,10 +178,10 @@ class MemoryTests(unittest.TestCase):
     def test_the_patient_can_type_their_number(self):
         first = chat(("1042", None))
         self.assertEqual((first["patient"], first["topic"]), ("1042", "mood"))
-        self.assertIn("good to meet you", first["message"])
+        self.assertIn("nice to meet you", first["message"])
         chat(("I’m patient 1042.", None), *FIRST_DAY)
         again = chat(("My patient number is 1042", None))
-        self.assertIn("Thank you, patient 1042. Welcome back", again["message"])
+        self.assertIn("Thanks, patient 1042. Welcome back", again["message"])
         self.assertEqual(again["previous"]["symptoms"], "My knee hurts.")
         self.assertIsNone(chat(("2077", None))["previous"])
 
@@ -357,6 +360,35 @@ class MemberBTests(unittest.TestCase):
                 ("symptoms", "Should I rest?", one("symptoms", None, "Should I rest?"))]:
             with self.subTest(text):
                 self.assertEqual(extract_with(model_answer, topic, text), {"intent": "clarify", "advice": False, "updates": []})
+
+    def test_the_chat_is_cheerful_only_when_that_fits(self):
+        """No exclamation marks on a hard day, and never any medical advice, whichever lines get picked."""
+        def talk(*replies):
+            session, said = Session(), []
+            for text in replies:
+                view = session.local_action(Turn(session_id=session.id, revision=session.revision, text=text))
+                view = view or session.apply(Turn(session_id=session.id, revision=session.revision, text=text),
+                                             Proposal.model_validate(plain_answer(session.topic, text)))
+                said.append(view.message)
+            return session, said
+        for _ in range(20):
+            session, said = talk("good", "0", "8", "none", "yes")
+            self.assertEqual(session.state, "done")
+            self.assertTrue(all("!" in line for line in (said[0], said[1], said[2], said[3], said[4])), said)
+            for hard in (("low", "2", "8", "none", "yes"), ("good", "9", "3", "skip", "skip", "yes")):
+                session, said = talk(*hard)
+                self.assertNotIn("!", " ".join(said if hard[0] == "low" else said[1:]), said)
+
+    def test_asking_again_uses_different_words_and_keeps_the_key_words(self):
+        for topic, lines in RETRY.items():
+            session = Session(topic=topic)
+            first, second = session.retry(topic).message, session.retry(topic).message
+            self.assertNotEqual(first, second)
+            for line in lines:
+                self.assertIn("skip", line)
+        for topic, word in (("pain", "whole number"), ("sleep_hours", "sleep"), ("symptoms", "bothering you|symptoms")):
+            for line in RETRY[topic] + (OFF_SCALE["pain"] if topic == "pain" else []):
+                self.assertRegex(line, word)
 
     def check_evidence(self, cases):
         """Each case: topic, reply, what the AI said, and the value that should be accepted. None means ask again."""
