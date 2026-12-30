@@ -1,5 +1,6 @@
+import pytest
 from fastapi.testclient import TestClient
-from backend.ai import app
+from backend.server.main import app
 
 client = TestClient(app)
 
@@ -35,5 +36,17 @@ def test_t5_stop():
         "session_id": s["session_id"], "revision": s["revision"],
         "action": "reply", "text": "I have chest pain"}).json()
     print(r)
+    assert r["state"] == "stopped"
+    assert not r["record"]
+
+
+
+@pytest.mark.parametrize("phrase", [
+    "I have chest pain", "I can't breathe", "I fainted"])
+def test_stop_phrases(phrase):
+    s = client.post("/api/start", json={}).json()
+    r = client.post("/api/turn", json={
+        "session_id": s["session_id"], "revision": s["revision"],
+        "action": "reply", "text": phrase}).json()
     assert r["state"] == "stopped"
     assert not r["record"]
