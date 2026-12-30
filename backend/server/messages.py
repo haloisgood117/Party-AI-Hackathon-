@@ -6,6 +6,7 @@ risk of medical advice. To change how it sounds, edit this file only.
 - A list means "pick one", so a patient who checks in every day doesn't read the same line.
 - Exclamation marks are for good or everyday moments. calm() removes them when the
   patient has just told us today is hard.
+- The page's buttons already explain the pain scale, so the chat doesn't explain it again.
 - Keep the words "pain", "sleep", "symptoms", "summary" and "whole number" in their
   lines, because recording/record.py waits for them.
 """
@@ -18,23 +19,23 @@ NEW_PATIENT = "It’s so nice to meet you! I’ll remember this check-in for nex
 
 QUESTIONS = {
     "mood": "How are you feeling today?",
-    "pain": "How’s your pain right now, from 0 to 10? Zero means none at all.",
+    "pain": "How’s your pain right now, from 0 to 10?",
     "sleep_hours": "How many hours of sleep did you get last night? A rough guess is fine.",
     "symptoms": "Any symptoms today, like an ache or a cough? Just tell me in your own words.",
 }
 RETRY = {
     "mood": ["I want to be sure I get this right. Would you say very low, low, okay, good or very good? You can also say skip.",
              "Let me ask that another way. Is today very low, low, okay, good or very good? It’s fine to skip this one too."],
-    "pain": ["I want to be sure I get this right. If you had to pick one whole number from 0 to 10, what would it be? You can also say skip.",
-             "Pain can be hard to put a number on. Which whole number from 0 to 10 feels closest? It’s fine to skip this one too."],
+    "pain": ["I want to be sure I get this right. If you had to pick one whole number, what would it be? You can also say skip.",
+             "Pain can be hard to put a number on. Which whole number feels closest? It’s fine to skip this one too."],
     "sleep_hours": ["No need to be exact. About how many hours of sleep did you get in total? You can also say skip.",
                     "Your best guess is plenty. Roughly how many hours of sleep was it? It’s fine to skip this one too."],
     "symptoms": ["Could you tell me a bit more about what’s bothering you? Your own words are perfect, or you can say skip.",
                  "I’d like to get this down properly. What symptoms have you noticed today? It’s fine to skip this one too."],
 }
 OFF_SCALE = {
-    "pain": ["The scale only goes up to 10, so which whole number from 0 to 10 feels closest? You can also say skip.",
-             "It sounds like a lot, but 10 is the highest I can write down. Which whole number from 0 to 10 fits best? It’s fine to skip this one too."],
+    "pain": ["The scale only goes up to 10. Which whole number feels closest? You can also say skip.",
+             "It sounds like a lot, but 10 is the highest I can write down. Which whole number fits best? It’s fine to skip this one too."],
     "sleep_hours": "That’s more hours than there are in a day! About how many hours of sleep did you get? You can also say skip.",
 }
 

@@ -129,7 +129,7 @@ class Session:
             return (f"Last time you mentioned “{self.previous.symptoms.rstrip('. ')}”. Is that still bothering you, "
                     "and do you have any other symptoms?")
         if (self.draft.pain or 0) >= WORTH_ASKING_WHERE:
-            return f"You put your pain at {self.draft.pain}. Where does it hurt, and do you have any other symptoms?"
+            return "Where does it hurt, and do you have any other symptoms?"
         return QUESTIONS["symptoms"]
 
     def skip(self, topic, prefix="") -> View:
@@ -150,7 +150,7 @@ class Session:
         first_time = not self.symptoms_asked
         if first_time and not self.draft.symptoms and (self.draft.pain or 0) >= WORTH_ASKING_WHERE and not self.asked_where:
             self.asked_where = True
-            return self.show("ask", "symptoms", f"{prefix}Okay, thanks. You put your pain at {self.draft.pain}, so where do you feel it? "
+            return self.show("ask", "symptoms", f"{prefix}Okay, thanks. And where do you feel the pain? "
                                                 "You can also say skip if you’d rather not say.")
         self.symptoms_asked = True
         if not first_time:
