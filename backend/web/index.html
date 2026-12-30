@@ -4,21 +4,61 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily check-in</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 23V11a9 9 0 0 1 18 0v12z' fill='%2323483d'/%3E%3Cpath d='M8 14l3 3 5.5-6.5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/styles.css">
 </head>
-<body>
+<body data-screen="welcome">
+<!-- Drawings used around the page: a set of outlined icons, four people at home, and a sun that sits higher the better the mood. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <clipPath id="disc"><circle cx="24" cy="24" r="22"/></clipPath>
+  <symbol id="icon-mark" viewBox="0 0 24 24"><path d="M5 21V10a7 7 0 0 1 14 0v11zM8.7 14.3l2.4 2.4 4.3-5"/></symbol>
+  <symbol id="icon-dash" viewBox="0 0 24 24"><path d="M7 12h10"/></symbol>
+  <symbol id="icon-mood" viewBox="0 0 24 24"><path d="M12 20s-8-4.7-8-10.6A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.4C20 15.3 12 20 12 20z"/></symbol>
+  <symbol id="icon-pain" viewBox="0 0 24 24"><g transform="rotate(-45 12 12)"><rect x="2" y="7.8" width="20" height="8.4" rx="4.2"/><path d="M8.5 7.8v8.4M15.5 7.8v8.4M11 10.700h.01M13 13.300h.01"/></g></symbol>
+  <symbol id="icon-sleep_hours" viewBox="0 0 24 24"><path d="M20 14.300A8.3 8.3 0 1 1 9.7 4a6.6 6.6 0 0 0 10.3 10.300z"/></symbol>
+  <symbol id="icon-symptoms" viewBox="0 0 24 24"><path d="M14.5 13.700V5.500a2.5 2.5 0 0 0-5 0v8.200a4.6 4.6 0 1 0 5 0zM12 9v8.5"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.700l4.6 4.500L19.2 7.3"/></symbol>
+  <symbol id="icon-back" viewBox="0 0 24 24"><path d="M14.5 5.500L8 12l6.5 6.5"/></symbol>
+  <symbol id="icon-forward" viewBox="0 0 24 24"><path d="M9.5 5.500L16 12l-6.5 6.5"/></symbol>
+  <symbol id="icon-skip" viewBox="0 0 24 24"><path d="M5.5 6l6 6-6 6M12.5 6l6 6-6 6"/></symbol>
+  <symbol id="icon-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.900L4 8.500M4 4.500v4h4M12 8v4.300l2.8 1.7"/></symbol>
+  <symbol id="icon-again" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="icon-ask" viewBox="0 0 24 24"><path d="M6.5 5h11A2.5 2.5 0 0 1 20 7.500v6a2.5 2.5 0 0 1-2.5 2.500H12l-4 3.500V16H6.500A2.5 2.5 0 0 1 4 13.500v-6A2.5 2.5 0 0 1 6.5 5zM8.5 10.500h7"/></symbol>
+  <symbol id="sky-icon-1" viewBox="0 0 48 48"><path d="M15 33a7 7 0 0 1-.6-14 9.5 9.5 0 0 1 18.4-1.600A7.8 7.8 0 0 1 33 33z" transform="translate(0 -5)"/><path d="M16.5 33.500l-2.5 5M24.5 33.500l-2.5 5M32.5 33.500l-2.5 5"/></symbol>
+  <symbol id="sky-icon-2" viewBox="0 0 48 48"><path d="M15 33a7 7 0 0 1-.6-14 9.5 9.5 0 0 1 18.4-1.600A7.8 7.8 0 0 1 33 33z"/></symbol>
+  <symbol id="sky-icon-3" viewBox="0 0 48 48"><path d="M15 33a7 7 0 0 1-.6-14 9.5 9.5 0 0 1 18.4-1.600A7.8 7.8 0 0 1 33 33z" transform="translate(-3 5)"/><path d="M25 13.500a7.2 7.2 0 0 1 13.6 4.7 7 7 0 0 1-1.6 2.800M31.7 4v2.700M43.5 16h-2.700M40 7.700l-1.9 1.900M23.4 7.700l1.9 1.9"/></symbol>
+  <symbol id="sky-icon-4" viewBox="0 0 48 48"><path d="M6 33h36M13 39.500h22M14.5 33a9.5 9.5 0 0 1 19 0M24 13v5M9.9 18.900l3.5 3.500M38.1 18.900l-3.5 3.5"/></symbol>
+  <symbol id="sky-icon-5" viewBox="0 0 48 48"><circle cx="24" cy="24" r="8.5"/><path d="M24 6v4.500M24 37.500V42M6 24h4.500M37.5 24H42M11.3 11.300l3.2 3.200M33.5 33.500l3.2 3.200M36.7 11.300l-3.2 3.200M14.5 33.500l-3.2 3.2"/></symbol>
+  <symbol id="person-mood" viewBox="0 0 200 200"><path d="M112 146C150 140 178 158 164 172S112 178 84 176" fill="none" stroke="#5f7fa3" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/><path d="M88 146C50 140 22 158 36 172S88 180 118 177" fill="none" stroke="#6f8fb2" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="131" cy="180" rx="17" ry="10" fill="#f3ead6" transform="rotate(-6 131 180)"/><path d="M56 146C46 96 62 60 100 59s54 37 44 87c-2 14-86 14-88 0z" class="body"/><path d="M66 88C44 106 46 130 92 114" fill="none" class="fold" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/><path d="M134 88C156 106 154 128 108 108" fill="none" class="fold" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="98" cy="112" rx="12" ry="9" fill="#a5673f" transform="rotate(-14 98 112)"/><ellipse cx="104" cy="106" rx="12" ry="9" fill="#b57549" transform="rotate(16 104 106)"/><path d="M77 50C73 26 86 17 100 17s27 9 23 33c2 12-2 21-8 23H85c-6-2-10-11-8-23z" fill="#2d211d"/><ellipse cx="100" cy="50" rx="15.5" ry="17" fill="#a5673f"/><path d="M82 48C81 32 91 27 101 28s18 7 18 20c-8-1-14-5-18-11-4 6-10 10-19 11z" fill="#2d211d"/></symbol>
+  <symbol id="person-pain" viewBox="0 0 200 200"><path d="M22 108C20 70 40 52 66 54s40 18 38 56l-2 62H34c-10 0-14-8-12-64z" fill="#3f6f7a"/><path d="M28 150h112q12 0 12 14t-12 14H36q-14 0-8-28z" fill="#4c808b"/><path d="M44 178v12M132 178v12" stroke="#8a5f42" stroke-width="7" stroke-linecap="round"/><path d="M86 142C112 134 134 134 150 140V176" fill="none" stroke="#f0e7d3" stroke-width="31" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="160" cy="184" rx="17" ry="8.5" fill="#8a4f45"/><path d="M80 148C104 142 120 144 134 150V180" fill="none" stroke="#e2d7bf" stroke-width="31" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="144" cy="187" rx="17" ry="8.5" fill="#9c5b50"/><path d="M46 148C40 104 50 68 84 66s46 26 40 80c-1 16-76 18-78 2z" class="body"/><circle cx="80" cy="36" r="10.5" fill="#e6e3dc"/><ellipse cx="98" cy="53" rx="17" ry="18" fill="#efc4a4" transform="rotate(8 98 53)"/><path d="M80 62C74 42 82 31 97 32s19 9 19 17c-9 1-16-2-21-6 0 9-5 17-15 19z" fill="#e6e3dc"/><path d="M74 94C76 124 98 132 138 135" fill="none" class="fold" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="143" cy="135" rx="12.5" ry="9.5" fill="#efc4a4" transform="rotate(10 143 135)"/></symbol>
+  <symbol id="person-sleep_hours" viewBox="0 0 200 200"><path d="M12 178v14M188 178v14" stroke="#8a5f42" stroke-width="8" stroke-linecap="round"/><path d="M4 104q0-16 10-16t10 16v80H4z" fill="#a06f4d"/><path d="M14 150h172q12 0 12 12v10q0 10-10 10H14z" fill="#f0e7d3"/><path d="M20 154C16 138 24 132 40 133s44 2 45 13-4 10-14 10H30c-6 0-9 0-10-2z" fill="#fffaf0"/><ellipse cx="55" cy="125" rx="17.5" ry="15" fill="#7a4a30" transform="rotate(12 55 125)"/><path d="M47 110C35 112 31 124 36 134c6 11 22 13 35 7 1-3 0-6-3-7-8 1-14-2-16-8-1-5-7-5-6-9 0-3 2-4 1-7z" fill="#1f1715"/><path d="M66 160C62 134 74 118 98 117c20-1 36 9 56 10 8 0 12-3 15-10 3-8 9-12 15-11 9 2 13 12 13 26v24c-8 7-15-2-24 2s-16 4-25 0-17 4-26 0-17 4-26 0-16 3-24-3z" class="body"/><path d="M66 160C62 134 74 118 98 117c-10 9-15 24-12 45-8 3-16 2-20-2z" fill="#f6eedd"/><path d="M116 157c-2-10 1-19 8-26M150 158c-1-7 1-14 5-19" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/><path d="M84 76h12l-12 13h12M106 52h16l-16 17h16" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="person-symptoms" viewBox="0 0 200 200"><path d="M178 104C180 68 162 52 138 54s-38 18-36 56l2 62h62c10 0 14-8 12-68z" fill="#3f6f7a"/><path d="M172 150H60q-12 0-12 14t12 14h104q14 0 8-28z" fill="#4c808b"/><path d="M156 178v12M68 178v12" stroke="#8a5f42" stroke-width="7" stroke-linecap="round"/><path d="M114 142C88 134 66 134 50 140V176" fill="none" stroke="#a85a43" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="40" cy="184" rx="17" ry="8.5" fill="#efe6d2"/><path d="M120 148C96 142 80 144 66 150V180" fill="none" stroke="#b8674e" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="56" cy="187" rx="17" ry="8.5" fill="#f6eedd"/><path d="M154 148C162 104 152 66 116 64s-48 28-42 82c1 17 78 19 80 2z" class="body"/><path d="M122 74c10 2 17 8 16 18l-1 30c0 7-16 7-16 0z" fill="#d0a95c"/><path d="M121 112h16M121 104h16" stroke="#f3ead6" stroke-width="2.5"/><ellipse cx="103" cy="46" rx="17" ry="18" fill="#d99a70" transform="rotate(-8 103 46)"/><path d="M120 56C128 34 118 23 102 23S82 33 84 42c9 1 16-1 22-6 0 10 5 18 14 20z" fill="#6b3f2a"/><path d="M88 70C100 78 116 78 128 68" fill="none" stroke="#e0bd74" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><path d="M48 92h27v21q0 11-11 11h-5q-11 0-11-11z" fill="#f7f1e3"/><path d="M48 98h-4q-7 0-7 7t8 7h4" fill="none" stroke="#f7f1e3" stroke-width="4"/><path d="M57 84c-4-6 4-8 0-14M67 84c-4-6 4-8 0-14" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="3" stroke-linecap="round"/><path d="M128 94C132 128 106 134 80 114" fill="none" class="fold" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="75" cy="110" rx="10" ry="11" fill="#d99a70" transform="rotate(-20 75 110)"/></symbol>
+  <defs>
+    <linearGradient id="sky-5" x2="0" y2="1"><stop stop-color="#d5e2dd"/><stop offset=".7" stop-color="#fbe6a6"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#ffe9b0" stop-opacity=".95"/><stop offset="1" stop-color="#ffe9b0" stop-opacity="0"/></radialGradient>
+  </defs>
+  <symbol id="sun-5" viewBox="0 0 48 48"><g clip-path="url(#disc)"><path d="M0 0h48v48H0z" fill="url(#sky-5)"/><circle cx="24" cy="16" r="19" fill="url(#glow)"/><circle cx="24" cy="16" r="7.5" fill="#e3a43a"/><path d="M0 34q12-4 25-1t23-1v16H0z" fill="#86a878"/><path d="M0 40q14-5 27-1t21 0v9H0z" fill="#658a5f"/></g></symbol>
+</svg>
 <header id="top">
   <p class="notice">Hackathon prototype. Not a medical device. It gives no medical advice and uses made-up data only.</p>
+  <p id="step" role="status"></p>
   <ol class="slots" id="slots" aria-label="Your answers so far" hidden></ol>
+  <p class="brand" id="panelBrand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mark"/></svg><span>Daily check-in</span></p>
 </header>
 
 <main>
   <section id="welcome">
-    <h1>How are you today?</h1>
-    <p class="lead">Four short questions about your mood, pain, sleep and symptoms. You can skip any of them, and you check the answers before anything is final.</p>
-    <button class="primary" id="start">Start check-in</button>
+    <svg class="cover tall" viewBox="0 0 528 780" aria-hidden="true"><clipPath id="room1818"><path d="M18 136.0a118.0 118.0 0 0 1 236 0V340q0 34-34 34H52q-34 0-34-34z"/></clipPath><path d="M18 136.0a118.0 118.0 0 0 1 236 0V340q0 34-34 34H52q-34 0-34-34z" fill="#d3dfe6"/><path d="M18 328h236v60h-236z" fill="#b5c6cf" clip-path="url(#room1818)"/><circle cx="136" cy="82" r="39" fill="#fff8e8"/><use href="#sun-5" x="99" y="45" width="74" height="74"/><ellipse cx="35" cy="286" rx="8" ry="20" fill="#5c8a6c" transform="rotate(-32 35 286)"/><ellipse cx="61" cy="286" rx="8" ry="20" fill="#5c8a6c" transform="rotate(32 61 286)"/><ellipse cx="48" cy="277" rx="8" ry="20" fill="#76a183" transform="rotate(0 48 277)"/><path d="M32 302h32l-4 23q-1 6 -7 6h-11q-6 0 -7 -6z" fill="#b8674e"/><use href="#person-mood" x="36" y="136" width="200" height="200" style="color:#e0bd74"/><clipPath id="room27418"><path d="M274 136.0a118.0 118.0 0 0 1 236 0V340q0 34-34 34H308q-34 0-34-34z"/></clipPath><path d="M274 136.0a118.0 118.0 0 0 1 236 0V340q0 34-34 34H308q-34 0-34-34z" fill="#f1e2bd"/><path d="M274 328h236v60h-236z" fill="#dcc894" clip-path="url(#room27418)"/><path d="M340 30v44" stroke="#6b5a4a" stroke-width="3"/><path d="M316 94q0-24 24-24t24 24z" fill="#d9a197"/><circle cx="340" cy="96" r="6" fill="#fff3cf"/><ellipse cx="462" cy="277" rx="9" ry="24" fill="#5c8a6c" transform="rotate(-32 462 277)"/><ellipse cx="494" cy="277" rx="9" ry="24" fill="#5c8a6c" transform="rotate(32 494 277)"/><ellipse cx="478" cy="266" rx="9" ry="24" fill="#76a183" transform="rotate(0 478 266)"/><path d="M458 296h39l-5 28q-1 7 -8 7h-14q-7 0 -8 -7z" fill="#b8674e"/><use href="#person-pain" x="284" y="132" width="206" height="206" style="color:#d9a197"/><clipPath id="room18406"><path d="M18 524.0a118.0 118.0 0 0 1 236 0V728q0 34-34 34H52q-34 0-34-34z"/></clipPath><path d="M18 524.0a118.0 118.0 0 0 1 236 0V728q0 34-34 34H52q-34 0-34-34z" fill="#efd8cf"/><path d="M18 716h236v60h-236z" fill="#dcbcb0" clip-path="url(#room18406)"/><circle cx="136" cy="474" r="39" fill="#fff8e8"/><circle cx="136" cy="474" r="34" fill="#4a5c7d"/><circle cx="133" cy="474" r="19" fill="#fbeec3"/><circle cx="142" cy="469" r="17" fill="#4a5c7d"/><use href="#person-sleep_hours" x="26" y="524" width="220" height="220" style="color:#a3b3d0"/><clipPath id="room274406"><path d="M274 524.0a118.0 118.0 0 0 1 236 0V728q0 34-34 34H308q-34 0-34-34z"/></clipPath><path d="M274 524.0a118.0 118.0 0 0 1 236 0V728q0 34-34 34H308q-34 0-34-34z" fill="#cddccb"/><path d="M274 716h236v60h-236z" fill="#adc3ad" clip-path="url(#room274406)"/><path d="M346 417v44" stroke="#6b5a4a" stroke-width="3"/><path d="M322 481q0-24 24-24t24 24z" fill="#e0bd74"/><circle cx="346" cy="483" r="6" fill="#fff3cf"/><ellipse cx="287" cy="681" rx="7" ry="19" fill="#5c8a6c" transform="rotate(-32 287 681)"/><ellipse cx="313" cy="681" rx="7" ry="19" fill="#5c8a6c" transform="rotate(32 313 681)"/><ellipse cx="300" cy="672" rx="7" ry="19" fill="#76a183" transform="rotate(0 300 672)"/><path d="M285 695h31l-4 22q-1 5 -6 5h-11q-5 0 -6 -5z" fill="#b8674e"/><use href="#person-symptoms" x="304" y="526" width="200" height="200" style="color:#bfaecb"/></svg>
+    <svg class="cover wide" viewBox="0 -8 802 230" aria-hidden="true"><use href="#person-mood" x="6" y="12" width="196" height="196" style="color:#e0bd74"/><use href="#person-pain" x="206" y="10" width="198" height="198" style="color:#d9a197"/><use href="#person-sleep_hours" x="402" y="20" width="190" height="190" style="color:#a3b3d0"/><use href="#person-symptoms" x="598" y="14" width="194" height="194" style="color:#bfaecb"/></svg>
+    <div class="hello">
+    <p class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mark"/></svg>Daily check-in</p>
+    <h1>Hello. It’s good to see you.</h1>
+    <p class="lead">Four short questions about how you’re doing today. Take your time, and skip anything you’d rather not answer.</p>
+    <ul class="topics" aria-label="What we’ll ask about"><li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mood"/></svg>Mood</li><li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-pain"/></svg>Pain</li><li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sleep_hours"/></svg>Sleep</li><li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-symptoms"/></svg>Symptoms</li></ul>
+    <button class="primary" id="start">Begin</button>
     <p id="startProblem" role="alert"></p>
-    <p class="small">Please play a made-up patient. Don’t enter real health details.</p>
+    <p class="small">This is a demonstration, so please play a made-up patient. Don’t enter real health details.</p>
+    </div>
   </section>
 
   <section id="checkin" hidden>
@@ -31,7 +71,10 @@
         <input id="reply" autocomplete="off" maxlength="1000" enterkeyhint="send">
         <button class="primary" type="submit" id="send">Send</button>
       </div>
-      <button type="button" class="choice" id="skip">Skip this question</button>
+      <div class="moves">
+        <button type="button" class="choice" id="back"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-back"/></svg>Back</button>
+        <button type="button" class="choice" id="skip">Skip<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-skip"/></svg></button>
+      </div>
     </form>
   </section>
 
@@ -39,19 +82,20 @@
     <h1 id="stopText"></h1>
   </section>
 
-  <button class="plain" id="again" hidden>Start a new check-in</button>
-  <button class="plain" id="seeData">See patient data</button>
+  <button class="primary" id="again" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-again"/></svg>Start a new check-in</button>
+  <button class="plain" id="seeData"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-history"/></svg>Look back at past check-ins</button>
 
   <section id="data" hidden>
-    <button class="plain" id="closeData">Back</button>
+    <button class="plain" id="closeData"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-back"/></svg>Back</button>
     <h1 id="dataTitle" tabindex="-1">Patient data</h1>
     <p id="exampleNote" hidden>This is an example. Every value is invented and none comes from your check-ins.</p>
+    <div id="people" role="group" aria-label="Choose a patient" hidden></div>
     <div id="dataBody"></div>
     <div class="dataActions">
       <button class="choice" id="example">Show an example</button>
       <button class="choice" id="clear" hidden>Delete these check-ins</button>
     </div>
-    <p class="small">Finished check-ins are kept in this browser only, and treated as one patient. This page counts and averages. It gives no medical advice.</p>
+    <p class="small">Finished check-ins are kept in this browser. With a patient number, the server also keeps them for 30 days to follow up. Deleting removes both. Check-ins without a number are shown together. This page counts and averages. It gives no medical advice.</p>
   </section>
 </main>
 <script src="/static/checkin-api.js"></script>

@@ -20,7 +20,10 @@ function el(tag, cls, text) {
 }
 
 function bubble(who, text) {
-  const p = el("p", who, text);
+  const p = el("p", who);
+  // The question itself is set larger than the words around it.
+  if (who === "bot") p.append(...text.split(/(?<=[.?]) /).flatMap((part) => [el("span", part.endsWith("?") ? "question" : "", part), " "]));
+  else p.textContent = text;
   $("chat").append(p);
   return p;
 }
@@ -33,17 +36,38 @@ function say(message) {
   return first;
 }
 
+// "None" only when the patient clearly said so. "I'm not sure" is not the same as no symptoms.
+const saidNone = (field) => field === "symptoms" && /^\W*(no|none|nope|nothing|no( other| new)? symptoms)\W*$/i.test(said[field] ?? "");
+
 // Values in plain words. null means no answer, and 0 is a real answer.
 function plain(field, value, short) {
-  if (value === null) return short ? "" : "Not answered";
+  if (value === null) return saidNone(field) ? "None" : short ? "" : "Not answered";
   if (field === "mood") return MOODS[value];
   if (field === "pain") return short ? `${value}/10` : `${value} out of 10`;
   if (field === "sleep_hours") {
     const all = Math.round(value * 60), h = Math.floor(all / 60), m = all % 60;
-    if (short) return `${h} h${m ? ` ${m} min` : ""}`;
+    if (short) return `${h}\u00a0h${m ? ` ${m}\u00a0min` : ""}`;
     return `${h} ${h === 1 ? "hour" : "hours"}${m ? ` ${m} minutes` : ""}`;
   }
   return value;
+}
+
+// The server's checked quote comes first. A symptom's value already is the patient's words.
+function useEvidence(view) {
+  for (const [field, quote] of Object.entries(view.evidence ?? {})) {
+    if (field !== "symptoms" || !view.draft.symptoms?.includes(quote)) said[field] = quote;
+  }
+}
+
+// Medical questions the patient asked. The app never answers them.
+function questionList() {
+  if (!shown.questions?.length) return "";
+  const box = el("div", "ask"), list = el("ul");
+  list.append(...shown.questions.map((question) => el("li", "", question)));
+  const title = el("h3", "", "To ask your care team");
+  title.prepend(drawing("icon-ask", "icon"));
+  box.append(title, list);
+  return box;
 }
 
 // The patient's words under a value, unless the value already is those words.
@@ -58,33 +82,54 @@ function wordsFor(field, value) {
 // so the server checks it like any other reply. Each entry is [button text, words sent].
 function choicesFor(topic, half) {
   if (topic === "mood") return Object.values(MOODS).map((mood) => [mood, mood]);
-  if (topic === "pain") return [...Array(11).keys()].map((n) => [n ? `${n}` : "0 No pain", `${n}`]);
+  if (topic === "pain") return [...Array(11).keys()].map((n) => [`${n}`, `${n}`]);
   if (topic === "sleep_hours") return Array.from({ length: 12 }, (_, i) => i + 1).map((h) =>
-    half ? [`${h}½`, `${h} and a half hours`] : [`${h}`, h === 1 ? "1 hour" : `${h} hours`]);
-  return [["No symptoms", "No symptoms"]];
+    half ? [`${h}½`, `${h}.5 hours`] : [`${h}`, h === 1 ? "1 hour" : `${h} hours`]);
+  const again = shown.previous?.symptoms && shown.message.includes("still bothering you");
+  return [...(again ? [["Yes, still", "Yes, still"]] : []), ["No symptoms", "No symptoms"]];
 }
 
-function choice(label, words) {
+// A drawing from index.html
+function drawing(id, cls) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "svg"), use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  node.setAttribute("class", cls);
+  node.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", `#${id}`);
+  node.append(use);
+  return node;
+}
+
+function choice(label, words, now = false) {
   const button = el("button", "choice", label);
+  const mood = Object.values(MOODS).indexOf(label) + 1;
+  if (/^\d+$/.test(words)) button.style.setProperty("--heat", `${words * 7}%`);   // the pain scale deepens as it rises
+  if (mood) button.prepend(drawing(`sky-icon-${mood}`, "icon sky"));
   button.type = "button";
   button.disabled = pending > 0;
-  button.setAttribute("aria-label", words);
+  if (!label.includes(" ")) button.setAttribute("aria-label", words);
+  if (now) button.setAttribute("aria-pressed", "true");     // after Back, the earlier answer is marked
   button.onclick = () => {
     if (tooSoon()) return;
     $("reply").value = "";                                 // drop words left from a failed try
+    button.classList.add("picked");                        // show at once which one was tapped
     send(words);
   };
   return button;
 }
 
 function showChoices(topic, half = false) {
+  const value = topic && topic !== "symptoms" ? shown.draft[topic] : null;
+  const isNow = (words) => value !== null && (topic === "mood" ? MOODS[value] === words : parseFloat(words) === value);
   const box = $("choices");
   box.hidden = !topic;
   box.className = topic || "";
   box.replaceChildren();
   if (!topic) return;
-  box.append(...choicesFor(topic, half).map(([label, words]) => choice(label, words)));
-  if (topic === "pain") box.append(el("p", "small", "10 is the worst pain."));
+  box.append(...choicesFor(topic, half).map(([label, words]) => choice(label, words, isNow(words))));
+  if (topic === "pain") {                                  // explain the scale once: skip 0 if the chat already did
+    const told = /none at all|no pain/i.test(shown.message);
+    box.append(el("p", "small", told ? "10 is the worst pain." : "0 is no pain. 10 is the worst pain."));
+  }
   if (topic === "sleep_hours") {
     const toggle = el("button", "choice", "Add half an hour");
     toggle.type = "button";
@@ -97,7 +142,7 @@ function showChoices(topic, half = false) {
       holdTaps();
       $("half").focus({ preventScroll: true });
     };
-    box.append(choice("No sleep", "No sleep"), toggle);
+    box.append(choice("No sleep", "0 hours", isNow("0 hours")), toggle);
   }
 }
 
@@ -110,6 +155,7 @@ function tooSoon() { return performance.now() < readyAt; }
 function show(view) {
   if (shown && shown.state === "stopped") return;          // nothing follows a stop
   shown = view;
+  useEvidence(view);
   holdTaps();
   const { state } = view, stopped = state === "stopped", over = stopped || state === "done";
   document.body.classList.toggle("is-stopped", stopped);
@@ -119,15 +165,20 @@ function show(view) {
   $("seeData").hidden = state !== "done";
   $("checkin").hidden = stopped;
   $("stopped").hidden = !stopped;
-  $("slots").hidden = state !== "ask";
+  $("slots").hidden = stopped;                              // on a phone the people show only while questions are asked
+  document.body.dataset.screen = state;
   $("form").hidden = over;
   $("again").hidden = state !== "done";                    // a stop shows only its message. Reload to start again.
   if (stopped) return showStop(view.message);
 
   const line = say(view.message);
+  if (over) $("chat").replaceChildren(line);               // the record below already holds the patient's words
   $("skip").hidden = state !== "ask";
-  $("label").textContent = state === "review" ? "Say yes, or what to change" : "Or type your answer";
-  showChoices(state === "ask" ? view.topic : null);
+  $("label").textContent = state === "review" ? "Say yes, or tell me what to change" : "Or tell me in your own words";
+  showChoices(state === "ask" ? view.topic : null, view.topic === "sleep_hours" && view.draft.sleep_hours % 1 === .5);
+  const at = Object.keys(NAMES).indexOf(view.topic);
+  $("step").textContent = state === "ask" ? `Question ${at + 1} of 4` : state === "review" ? "Check your answers" : "All done";
+  $("back").hidden = state !== "ask" || at < 1;
   showSlots(view);
   showReview(view);
   if (!over && matchMedia("(pointer: fine)").matches) $("reply").focus({ preventScroll: true });
@@ -135,6 +186,12 @@ function show(view) {
   const top = line.getBoundingClientRect().top - $("top").offsetHeight - 12;
   const bottom = $("form").getBoundingClientRect().bottom + 12 - innerHeight;
   window.scrollBy(0, state === "ask" ? Math.min(top, bottom) : top);
+  // Never leave an earlier message half hidden under the steps: move just past it.
+  const edge = $("top").getBoundingClientRect().bottom;
+  for (const p of $("chat").children) {
+    const box = p.getBoundingClientRect();
+    if (p !== line && box.top < edge + 4 && box.bottom > edge) window.scrollBy(0, box.bottom - edge + 4);
+  }
 }
 
 function showStop(message) {
@@ -145,11 +202,30 @@ function showStop(message) {
   window.scrollTo(0, 0);
 }
 
+const latest = {};            // the value last shown for each step, so a new one can stand out
+const asked = new Set();      // questions already asked, so a skipped one is shown as skipped
+
+// The four steps. Any question already asked can be opened again from here.
 function showSlots(view) {
+  if (view.topic) asked.add(view.topic);
   $("slots").replaceChildren(...Object.keys(NAMES).map((field) => {
-    const value = view.draft[field];
-    const li = el("li", (field === view.topic ? "now " : "") + (value === null ? "" : "filled"), NAMES[field]);
-    li.append(el("b", "", plain(field, value, true)));
+    const value = view.draft[field], now = field === view.topic, past = asked.has(field) && !now;
+    const status = value !== null ? "filled" : past ? "passed" : "";
+    const li = el("li", `${field} ${now ? "now" : ""} ${status}`);
+    li.append(drawing(value !== null && !now ? "icon-check" : status === "passed" ? "icon-dash" : `icon-${field}`, "icon"));
+    li.append(el("span", "", NAMES[field]));
+    li.append(el("b", "", now && value === null ? "" : plain(field, value, true) || (past ? (said[field] ? "No answer" : "Skipped") : "")));
+    if (now) li.setAttribute("aria-current", "step");
+    if (past && view.state !== "done") {
+      const open = el("button");
+      open.type = "button";
+      open.disabled = pending > 0;
+      open.setAttribute("aria-label", `Change ${NAMES[field].toLowerCase()}`);
+      open.onclick = () => press(() => checkin.edit(field));
+      li.append(open);
+    }
+    if (value !== null && latest[field] !== value) li.classList.add("fresh");
+    latest[field] = value;
     return li;
   }));
 }
@@ -163,9 +239,10 @@ function showReview(view) {
 
 function summarySheet(draft) {
   const sheet = el("div", "sheet");
-  sheet.append(el("h2", "", "Your summary"));
+  sheet.append(el("h2", "", "Here’s what I heard"));
   for (const field of Object.keys(NAMES)) {
-    const line = el("div", "line"), left = el("div");
+    const line = el("div", `line ${field}`), left = el("div");
+    line.append(drawing(`icon-${field}`, "icon"));
     left.append(el("div", "name", NAMES[field]), el("div", "value", plain(field, draft[field])));
     left.append(wordsFor(field, draft[field]) ?? "");
     const change = el("button", "change", "Change");
@@ -175,10 +252,11 @@ function summarySheet(draft) {
     line.append(left, change);
     sheet.append(line);
   }
-  const yes = el("button", "primary", "Yes, confirm");
+  sheet.append(questionList());
+  const yes = el("button", "primary", "Yes, that’s right");
   yes.type = "button";
   yes.id = "confirm";
-  yes.onclick = () => press(() => checkin.confirm(), "Yes, confirm");
+  yes.onclick = () => press(() => checkin.confirm(), "Yes, that’s right");
   sheet.append(yes);
   return sheet;
 }
@@ -186,7 +264,12 @@ function summarySheet(draft) {
 function recordSheet(record) {
   const sheet = el("div", "sheet"), table = el("table");
   sheet.id = "record";
-  sheet.append(el("h2", "", "Finished record"));
+  const done = el("div", "done");
+  const title = el("div");
+  title.append(el("h2", "", "Check-in complete"), el("p", "small",
+    new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })));
+  done.append(drawing("icon-check", "icon"), title);
+  sheet.append(done);
   for (const field of RECORD_FIELDS) {
     const value = record[field], row = el("tr"), cell = el("td");
     cell.append(el("span", value === null ? "empty" : "", value === null ? "(empty)" : String(value)));
@@ -198,7 +281,8 @@ function recordSheet(record) {
     row.append(el("th", "", field), cell);
     table.append(row);
   }
-  sheet.append(table, el("p", "small", "This prototype doesn’t send the record to anyone."));
+  sheet.append(table, questionList(), el("p", "small", "This prototype doesn’t send the record to a care team."
+    + (shown.patient ? ` It keeps it under patient number ${shown.patient} to follow up next time.` : "")));
   return sheet;
 }
 
@@ -207,7 +291,7 @@ function recordSheet(record) {
 // Buttons wait their turn. The reply box never locks, so an emergency word always gets through.
 function setPending(change) {
   pending += change;
-  for (const button of document.querySelectorAll("#choices button, #skip, #review button")) button.disabled = pending > 0;
+  for (const button of document.querySelectorAll("#choices button, #back, #skip, #slots button, #review button")) button.disabled = pending > 0;
 }
 
 function problem(error) {
@@ -219,8 +303,8 @@ function problem(error) {
     return;
   }
   bubble("bot", shown.state === "ask"
-    ? "That didn’t go through. Nothing was lost. Please try again, or skip this question."
-    : "That didn’t go through. Nothing was lost. Please try again.");
+    ? "Sorry, that didn’t go through. Your words are safe. Please try again, or skip this one."
+    : "Sorry, that didn’t go through. Your answers are safe. Please try again.");
   $("form").scrollIntoView({ block: "end" });
 }
 
@@ -238,7 +322,8 @@ async function press(call, words) {
 }
 
 async function send(text) {
-  const before = checkin.view, line = bubble("you", text), wait = bubble("wait", "Reading your answer…");
+  const before = checkin.view, line = bubble("you", text), wait = bubble("wait", "One moment, I’m reading that");
+  wait.append(el("i"), el("i"), el("i"));                  // three moving dots
   if (before.state === "ask") $("form").scrollIntoView({ block: "end" });
   else line.scrollIntoView({ block: "center" });
   $("send").textContent = "Send";
@@ -249,7 +334,7 @@ async function send(text) {
     if (view.state !== "stopped" && view.revision === before.revision) {
       line.remove();                                       // the server was still reading the last answer
       giveBack(text);
-      $("label").textContent = "One moment, still reading your last answer. Then send this:";
+      $("label").textContent = "One moment, I’m still reading your last answer. Then send this:";
     } else {
       remember(before, view, text);
       show(view);
@@ -259,6 +344,7 @@ async function send(text) {
     line.remove();
     giveBack(text);
     $("send").textContent = "Try again";
+    for (const button of document.querySelectorAll(".picked")) button.classList.remove("picked");
     problem(error);
   }
   setPending(-1);
@@ -289,6 +375,11 @@ $("form").onsubmit = (event) => {
   send(text);
 };
 
+$("back").onclick = () => {
+  const fields = Object.keys(NAMES);
+  press(() => checkin.edit(fields[fields.indexOf(shown.topic) - 1]));
+};
+
 $("skip").onclick = () => press(async () => {
   const { topic } = shown, view = await checkin.skip();
   delete said[topic];                                      // only once the server has skipped it
@@ -298,13 +389,15 @@ $("skip").onclick = () => press(async () => {
 
 $("start").onclick = async () => {
   $("start").disabled = true;
+  $("start").textContent = "Starting…";
   $("startProblem").textContent = "";
   try {
     show(await checkin.start());
   } catch {
-    $("startProblem").textContent = "The check-in could not start. Check that the server is running, then try again.";
+    $("startProblem").textContent = "Sorry, the check-in couldn’t start. Check that the server is running, then try again.";
   }
   $("start").disabled = false;
+  $("start").textContent = "Begin";
 };
 
 $("again").onclick = () => location.reload();

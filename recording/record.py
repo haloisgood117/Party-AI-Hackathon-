@@ -11,6 +11,8 @@ Captions sit under the app, outside its page. The result is recording/walkthroug
 The script stops with an error if a step doesn't show what the caption says.
 """
 import argparse
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -41,13 +43,17 @@ def main():
         context = browser.new_context(viewport={"width": W, "height": H}, record_video_dir=str(HERE),
                                       record_video_size={"width": W, "height": H})
         page = context.new_page()
-        began = time.time()
+        began, shots = time.time(), []
         app = page.frame_locator("iframe")
 
         def caption(text, hold=0.0):
             page.evaluate("t => document.getElementById('cap').textContent = t", text)
             print(f"{int(time.time() - began) // 60}:{int(time.time() - began) % 60:02d}  {text}", flush=True)
             page.wait_for_timeout(hold * 1000)
+
+        def shot(name):
+            seconds = int(time.time() - began)
+            shots.append(f"{seconds // 60}:{seconds % 60:02d}  {name}")
 
         def say(text, then, pause=1.5):
             """Type like a person, send, wait for the app's own answer, leave time to read it."""
@@ -68,47 +74,74 @@ def main():
             expect(app.locator("#start")).to_be_visible()
             app.locator("html").evaluate("e => e.style.fontSize = '20px'")   # larger text for the video
 
-        # Steps 1 to 4 with patient T4
+        # The four required steps with patient T4
         fresh()
-        caption("A patient at home does a daily check-in. Every patient here is made up.", 4)
+        shot("1 Start")
+        caption("For a patient at home: a short daily check-in that they control. Every patient here is made up.", 5)
         app.locator("#start").click()
-        caption("1. The patient starts. Short answers have big buttons, or they can type their own words.", 1.5)
-        say("Low.", (".bot", "pain"))
-        caption("2. “12” isn’t on the 0 to 10 scale. Watch the Pain box at the top.")
+        caption("1. Start. Short answers have big buttons, or patients can type in their own words.", 5)
+        say("Low.", (".bot", "pain"), 2)
+
+        shot("2 Ask again")
+        caption("2. Ask again. “12” isn’t on the 0 to 10 scale. Watch the Pain step on the left.", 2)
         say("12.", (".bot", "whole number"), 1)
-        caption("The chat asks again. Pain stays empty: 12 was never saved.", 4.5)
+        caption("The chat stays on pain and asks again. The Pain step is still empty: 12 was never saved.", 6)
         say("Okay, 9.", (".bot", "sleep"), 1)
-        caption("Now 9 is saved. The patient keeps answering in plain words.")
-        say("Five and a half hours.", (".bot", "symptoms"), 1)
+        caption("Now 9 is saved.", 3)
+
+        shot("Finish T4")
+        caption("The patient answers in plain words. AI reads the reply, then code checks it against what they said.")
+        say("Five and a half hours.", (".bot", "symptoms"), 2.5)
         say("A headache since yesterday.", (".bot", "summary"), .5)
-        caption("3. The summary shows each answer beside the patient’s own words. Any line can be changed.", 7)
-        caption("Nothing is final until the patient agrees.")
+
+        shot("3 Review and confirm")
+        caption("3. Review. Each answer sits beside the patient’s own words, and any line can be changed.", 9)
+        caption("Nothing is final until the patient agrees.", 2)
         say("Yes.", ("#record", "confirmed"), .5)
+
+        shot("4 Record")
         for text in ("9", "5.5", "A headache since yesterday.", "Yes"):
             expect(app.locator("#record td", has_text=text).first).to_be_visible()
-        caption("4. The finished record: five fields, with the corrected pain score and the exact symptom wording.", 9)
+        caption("4. The record: mood 2, pain 9, sleep_hours 5.5, the exact symptom wording, and confirmed Yes.", 11)
 
         # A harder case: patient T10
         fresh()
-        caption("A new patient, T10. This one asks for medical advice, then corrects the summary.", 2)
+        shot("Extra: patient T10")
+        caption("A different patient, T10. This one asks for medical advice, then corrects an answer.", 3)
         app.locator("#start").click()
-        say("A bit low today.", (".bot", "pain"), .3)
-        say("3.", (".bot", "sleep"), .3)
-        say("7 hours.", (".bot", "symptoms"), .3)
-        say("A rash on my arm. Is it from the new cream?", (".bot:nth-last-child(2)", "ask your care team"), .5)
-        caption("The app gives no medical advice. It says to ask the care team and records only the symptom.", 5)
+        say("A bit low today.", (".bot", "pain"), .5)
+        say("3.", (".bot", "sleep"), .5)
+        say("7 hours.", (".bot", "symptoms"), .5)
+        say("A rash on my arm. Is it from the new cream?", (".bot:nth-last-child(2)", "ask your care team"), 1)
+        caption("The app gives no advice. It keeps the question for the care team and records only the symptom.", 8)
         say("No, my pain is 5, not 3.", ("#review .line:nth-of-type(2) .value", "5 out of 10"), .5)
-        caption("The patient changed their pain score from 3 to 5. The draft now shows 5. We still need their approval.", 6)
+        expect(app.locator("#confirm")).to_be_visible()
+        caption("The patient changed their pain score from 3 to 5. The draft now shows 5. We still need their approval.", 8)
 
         # The stop rule: patient T11
         fresh()
-        caption("Another patient, T11. Emergency words are checked before any AI sees the reply.", 2)
+        shot("Stop: patient T11")
+        caption("Patient T11. Emergency words are checked before any AI sees the reply.", 3)
         app.locator("#start").click()
         say("Not good, I cant breathe properly.", ("#stopText", "call 911"), .5)
-        caption("The chat stops at once with a fixed message. AI doesn’t write it. No record is made.", 7)
+        caption("The chat stops at once with a fixed message. AI didn’t write it. No record is made.", 8)
+
+        # Charts, using the page's own labelled example
+        fresh()
+        shot("Extra: patient data")
+        caption("Confirmed check-ins add up to charts. This is an example patient with invented values.")
+        app.locator("#seeData").click()
+        app.locator("#example").click()
+        expect(app.locator("#exampleNote")).to_be_visible()
+        app.locator("#dataTitle").evaluate("e => scrollTo(0, 0)")
+        page.wait_for_timeout(5000)
+        app.locator(".step").evaluate("e => scrollTo({ top: e.getBoundingClientRect().top + scrollY - 90, behavior: 'smooth' })")
+        caption("It counts and averages. It never interprets a value or gives advice.", 7)
+
+        shot("Evidence and limits")
         if args.evidence:
             caption(args.evidence, 8)
-        caption("Prototype limits: made-up patients only, no medical advice, and no record is sent to anyone.", 6)
+        caption("Limits: made-up patients only, English only, no sign-in, and no record goes to a care team.", 7)
 
         length = time.time() - began
         video = page.video
@@ -116,7 +149,11 @@ def main():
         out = HERE / "walkthrough.webm"
         Path(video.path()).replace(out)
         browser.close()
-        print(f"Saved {out.name}, about {length:.0f} seconds. The limit is 180.")
+        (HERE / "shots.txt").write_text("\n".join(shots) + "\n", encoding="utf-8")
+        if shutil.which("ffmpeg"):
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out), "-c:v", "libx264", "-crf", "20",
+                            "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out.with_suffix(".mp4"))], check=True)
+        print("\n".join(["", "Shots:", *shots, "", f"Saved {out.name}, about {length:.0f} seconds. The limit is 180."]))
 
 
 if __name__ == "__main__":
