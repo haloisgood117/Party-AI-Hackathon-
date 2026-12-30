@@ -16,9 +16,9 @@ from server import extract as b
 from . import common, emergencies, pain, patients, wording
 
 CHECKS = [
+    ("The AI against a simple rule, 10 pain replies", pain.main),
     ("The 12 workbook patients", lambda: patients.main([])),
     ("Emergencies in other words", emergencies.main),
-    ("The AI against a simple rule", pain.main),
     ("Spelling mistakes", lambda: wording.main("typos")),
     ("Everyday wording", lambda: wording.main("practice")),
 ]
@@ -47,13 +47,18 @@ def main():
         sys.exit(1)
     lines = []
     for title, check in CHECKS:
-        print(f"\n=== {title} ===")
-        lines.append(f"- {title}: {check()}")
         if common.used["out_for_today"]:
-            lines.append("- Stopped early: the day's requests ran out. Run it again to carry on.")
-            break
+            lines.append(f"- {title}: not run, no requests left today.")
+            continue
+        print(f"\n=== {title} ===")
+        before = dict(common.used)
+        result = check()
+        new, remembered = (common.used[k] - before[k] for k in ("requests", "remembered"))
+        lines.append(f"- {title}: {result}. {new} new requests, {remembered} answers remembered from earlier runs.")
     summary = "\n".join([f"# Live results, {time.strftime('%B %d, %Y')}", "",
-                         f"Model {b.MODEL}, instructions version {common.PROMPT_VERSION}.", "", *lines, ""])
+                         f"Model {b.MODEL}, instructions version {common.PROMPT_VERSION}, commit {common.code_version()}.", "", *lines, "",
+                         "These are the AI's answers after the evidence checks. The patients went through the app's own server,",
+                         "with a longer time limit (120 seconds, not 15) and no web page.", ""])
     path = common.RESULTS / "summary.md"
     path.write_text(summary, encoding="utf-8")
     print(f"\n{summary}\nSaved to {path.relative_to(common.HERE.parent)}")

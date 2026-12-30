@@ -371,7 +371,7 @@ class MemberBTests(unittest.TestCase):
             ("pain", two_days, update("pain", 8, "today it’s 5"), None), ("pain", two_days, update("pain", 8, "It was 8 yesterday"), None),
             ("pain", two_days, update("pain", 5, "today it’s 5"), 5), ("pain", "Started at 7, it’s a 4 now.", update("pain", 7, "Started at 7"), None),
             ("pain", two_topics, update("pain", 6, "I slept 6 hours"), None), ("pain", two_topics, update("pain", 3, "My pain is 3."), 3),
-            ("sleep_hours", two_topics, update("sleep_hours", 3, "My pain is 3."), None),
+            ("pain", two_topics, update("pain", 6, "My pain is 3."), None), ("sleep_hours", two_topics, update("sleep_hours", 3, "My pain is 3."), None),
             ("pain", "3 or 4", update("pain", 3, "3 or 4"), None), ("pain", "Between 4 and 7.", update("pain", 4, "Between 4 and 7."), None),
             ("pain", "It’s a 4. No wait, more like a 6.", update("pain", 4, "It’s a 4"), None),
             ("pain", "I took 5 mg.", update("pain", 5, "5 mg"), None), ("pain", "Took it at 7:30, still sore.", update("pain", 7, "7:30"), None),
@@ -388,6 +388,10 @@ class MemberBTests(unittest.TestCase):
             ("sleep_hours", "9pm til 5am", update("sleep_hours", None, "9pm til 5am", "21:00", "05:00", 0), 8),
             ("sleep_hours", "I think I got 7 hours.", update("sleep_hours", 7.75, "7 hours"), None), ("sleep_hours", "5 to 7 hours", update("sleep_hours", 5, "5 to 7 hours"), None),
             ("sleep_hours", "Five and a half hours.", update("sleep_hours", 5, "Five and a half hours."), None),
+            ("sleep_hours", "Five and a half hours.", update("sleep_hours", 5.5, "Five and a half hours."), 5.5),
+            ("sleep_hours", "I think about seven hours.", update("sleep_hours", 7.5, "about seven hours"), None),
+            ("sleep_hours", "I think about seven hours.", update("sleep_hours", 7, "about seven hours"), 7),
+            ("sleep_hours", "From 11 to 6:30.", update("sleep_hours", None, "From 11 to 6:30.", "23:00", "06:30", 0), 7.5),
             ("sleep_hours", "Only 5 minutes.", update("sleep_hours", 5, "Only 5 minutes."), None)])
 
     def test_a_symptom_must_be_a_whole_phrase_and_the_patients_own(self):

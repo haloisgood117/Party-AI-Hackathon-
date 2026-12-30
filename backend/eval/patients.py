@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from server.main import create_app
 
-from .common import HERE, begin, save, stop_early
+from .common import HERE, begin, count, save, stop_early
 
 PATIENTS = json.loads((HERE / "patients.json").read_text(encoding="utf-8"))
 EXPECTED = json.loads((HERE / "expected.json").read_text(encoding="utf-8"))
@@ -71,7 +71,7 @@ def main(wanted):
         results.append({"patient": name, "match": ok, "state": view["state"], "record": view["record"], "log": log})
     print(f"\n{passed} of {len(results)} match")
     save("patients", results)
-    return f"{passed} of {len(results)} workbook patients match"
+    return count(results, len(chosen))
 
 
 if __name__ == "__main__":

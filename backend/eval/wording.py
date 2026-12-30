@@ -11,7 +11,7 @@ import sys
 
 from server.extract import ExtractError, extract_with_ai
 
-from .common import begin, save, stop_early
+from .common import begin, count, save, stop_early
 
 # topic, reply, right answer. "ask" means ask again, "none" means no symptoms, "stop" means 911 or 988,
 # "hint" means the chat should ask what they mean.
@@ -86,7 +86,7 @@ def main(name):
         print(f"{'ok  ' if ok else 'MISS'} {topic:12}{reply:52}{got}{'' if ok else f'   should be {right}'}")
     print(f"\n{sum(r['match'] for r in results)} of {len(results)} right")
     save(f"wording-{name}", results)
-    return f"{sum(r['match'] for r in results)} of {len(results)} {name} replies right"
+    return count(results, len(cases))
 
 
 if __name__ == "__main__":
