@@ -73,11 +73,15 @@ def mood_fits(value, quote):
 
 def pain_was_said(value, quote, text):
     """Is this the score the patient gives for now?"""
-    quote, text = _numbers_as_digits(quote), _numbers_as_digits(text)
+    quote, text = _new_value_only(_numbers_as_digits(quote)), _new_value_only(_numbers_as_digits(text))
+    # Check the full reply even if the model clipped "not 3" down to "3".
+    scores_text = _without_lengths(text)
+    if any(value in _scores(words) for words in _ruled_out(scores_text)):
+        return False
     if value == 0 and ZERO.search(quote.strip()):
         return True
     # A short quote like "6" can hide the unit in "6 hours".
-    if value not in _scores(quote) or value not in _scores(_without_lengths(text)):
+    if value not in _scores(quote) or value not in _scores(scores_text):
         return False
     if _is_a_choice(value, text) or _was_corrected(value, text):
         return False
@@ -102,10 +106,12 @@ def _scores(text):
 
 def hours_were_said(hours, quote, text):
     """Did the patient say exactly this length of sleep? "5 and a half" is not 5."""
-    quote, text = _numbers_as_digits(quote), _numbers_as_digits(text)
+    quote, text = _new_value_only(_numbers_as_digits(quote)), _new_value_only(_numbers_as_digits(text))
     if hours == 0 and ZERO.search(quote.strip()):
         return True
     if _is_a_choice(hours, text) or _was_corrected(hours, text):
+        return False
+    if any(hours in _lengths(words) for words in _ruled_out(text)):
         return False
     # "Five" alone must not shorten "five and a half hours".
     return _matches_duration(hours, quote) and _matches_duration(hours, text)
@@ -220,6 +226,18 @@ def _numbers_as_digits(text):
     return re.sub(r"[a-z]+", lambda m: str(WORDS.get(m[0], m[0])), text)
 
 
+def _ruled_out(text):
+    """What the patient said it is not: "not 3", "isn't a 3", "instead of 7 hours"."""
+    return re.findall(rf"\b(?:not|isn't|wasn't|instead of|rather than)\s+(?:an?\s+)?({NUMBER}(?:\s*{HOURS})?)\b(?![:.]\d)", text)
+
+
+def _new_value_only(text):
+    """ "Change my pain from 3 to 5" -> "change my pain 5". It is a correction, not a range."""
+    a = r"(?:an? |the )?"
+    return re.sub(rf"\b(chang\w*|switch|correct|update|went|gone)\b([^.;,\d]*?)(?:from )?{a}{NUMBER}(?:\s*{HOURS})? to {a}(?={NUMBER})",
+                  r"\1\2", text)
+
+
 def _is_a_choice(value, text):
     """They gave two numbers without picking one, such as "3 or 4" or "between 4 and 7"."""
     pairs = re.findall(rf"({NUMBER})\s*(?:{HOURS}\s*)?(?:or|to|-|–|/(?!\s*10\b))\s*(?:maybe |even )?({NUMBER})", text)
@@ -229,7 +247,7 @@ def _is_a_choice(value, text):
 
 def _was_corrected(value, text):
     """They changed their mind, and this is the number they took back."""
-    parts = re.split(r"\b(?:no wait|wait|actually|i mean|make it|make that|sorry|rather|more like)\b", text)
+    parts = re.split(r"\b(?:no wait|wait|actually|i mean|make it|make that|sorry|rather(?!\s+than\b)|more like)\b", text)
     last = _scores(parts[-1]) | set(_lengths(parts[-1]))
     return len(parts) > 1 and bool(last) and value not in last
 

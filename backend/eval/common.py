@@ -64,7 +64,7 @@ def ask_slowly(message):
 def begin():
     """Call this before the first question. It changes how the AI is asked, for this check only."""
     b.ask_gemini = ask_and_remember  # one model only, so the score belongs to that model
-    print(f"Model: {b.MODEL}   Prompt version: {PROMPT_VERSION}\n")
+    print(f"Model: {b.MODEL}   Prompt version: {PROMPT_VERSION}   Commit: {code_version()}\n")
 
 
 def stop_early():
