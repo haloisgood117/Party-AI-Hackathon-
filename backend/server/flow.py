@@ -214,6 +214,39 @@ class Session:
             return self.show(self.state, self.topic, self.message)
         return None
 
+    def _check_symptom_reply(self, text: str, result: Proposal) -> Proposal | None:
+        """Ask again if the proposed reason for leaving symptoms empty lacks support."""
+        if result.updates:
+            # Do not silently discard an update when the proposed intent contradicts it.
+            return None if result.intent in {"none", "skip"} else result
+
+        quote = text.strip()
+        words = " ".join(quote.casefold().replace("’", "'").split()).rstrip(".!")
+        # An unchanged status can coexist with symptoms. Keep only a whole, literal
+        # status report. Never turn arbitrary text, questions or advice into evidence.
+        if (not self.draft.symptoms and not result.advice and not result.question and not result.hint
+                and re.fullmatch(r"(?:nothing new|no changes?|no new symptoms|nothing has changed)(?: today)?", words)):
+            return Proposal(intent="answer", advice=False, updates=[
+                {"field": "symptoms", "value": quote, "quote": quote}
+            ])
+
+        if result.intent == "skip":
+            decline = re.fullmatch(
+                r"(?:please )?(?:skip(?: it| this(?: one)?)?|pass|(?:i(?:'d)? )?"
+                r"(?:rather not|prefer not to)(?: say| answer)?|i (?:don't|do not) want to (?:answer|say))"
+                r"(?: please)?",
+                words)
+            return result if decline and not result.refers_back else None
+
+        if result.intent == "none" or result.refers_back == "gone":
+            denied = words in {"no", "nope", "none", "nothing", "no symptoms", "none today",
+                               "no symptoms today", "nothing at all", "all clear", "nope, all fine"}
+            resolved = (result.refers_back == "gone" and self.known().get("last_symptoms")
+                        and re.fullmatch(r"(?:it|that) (?:cleared up|went away|is gone)", words))
+            if not (denied or resolved) or result.refers_back == "same":
+                return None
+        return result
+
     def apply(self, turn: Turn, result: Proposal) -> View:
         """Validate proposals against their text, then choose the next screen."""
         if result.danger != "none":
@@ -223,6 +256,10 @@ class Session:
         prefix = REFER + " " if result.advice or advice_question(turn.text) else ""
         if (result.advice or advice_question(turn.text)) and len(self.questions) < 5:
             self.questions.append(result.question or turn.text)
+        if target == "symptoms":
+            result = self._check_symptom_reply(turn.text, result)
+            if result is None:
+                return self.retry(target, prefix)
         back = self.look_back(target, result, prefix, turn)
         if back:
             return back
