@@ -8,7 +8,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from .messages import (CHANGED, FINISHED, GREETING, LEFT_BLANK, NEW_PATIENT, NO_SYMPTOMS, OFF_SCALE, QUESTIONS,
-                       RETRY, REVIEW, STILL_THERE, WELCOME_BACK, WHICH_ONE, calm, pick, thanks)
+                       RETRY, REVIEW, STILL_THERE, UNCHANGED, WELCOME_BACK, WHICH_ONE, calm, pick, thanks)
 from .schemas import Correction, Proposal, Record, TOPICS, Turn, View
 from .safety import REFER, SELF_HARM_STOP, STOP, advice_question
 
@@ -233,6 +233,8 @@ class Session:
         if result.hint and self.state == "review" and not result.updates:
             self.symptoms_asked = False         # something new came up, so ask about it
             return self.show("ask", "symptoms", f"{prefix}You said “{result.hint.rstrip('. ')}”. Could you tell me more about that?")
+        if target is None and result.intent == "correct" and not result.updates:
+            return self.show("review", None, prefix + UNCHANGED)
         if result.intent in {"agree", "clarify"} or not result.updates:
             # A model prediction of agreement is never sufficient consent.
             return self.retry(target, prefix)
@@ -269,8 +271,16 @@ class Session:
             too_high = bad in OFF_SCALE and isinstance(changes.get(bad), (int, float)) and changes[bad] > (10 if bad == "pain" else 24)
             return self.retry(bad if bad in TOPICS else target, prefix, OFF_SCALE if too_high else RETRY)
 
+        # A repeated value in a review is not a change. Keep its original evidence.
+        if target is None:
+            changes = {k: v for k, v in changes.items() if v != data[k]}
+            if not changes:
+                return self.show("review", None, prefix + UNCHANGED)
+
         # No partial writes on a failed proposal. All edits require fresh review.
         for item in result.updates:
+            if item.field not in changes:
+                continue
             quote = turn.text if item.field == "symptoms" and carry_symptom else item.quote
             self._track(item.field, getattr(candidate, item.field), quote)
         self.draft = candidate

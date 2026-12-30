@@ -42,6 +42,7 @@ LEFT_BLANK = ["No problem at all, we can leave that one.", "That’s completely 
 NO_SYMPTOMS = ["Okay, good to know!", "Alright, nothing to add there!"]
 STILL_THERE = "Thanks for telling me. I’m sorry it’s still bothering you."
 CHANGED = ["Got it, I’ve changed that for you!", "All fixed! Thanks for catching that."]
+UNCHANGED = "Your summary is unchanged. Which answer should I change, and what should it be?"
 WHICH_ONE = "No problem! Which answer would you like to change?"
 REVIEW = "Here’s your summary. Did I get everything right? If not, just tell me what to change."
 FINISHED = ["You’re all done, and your answers are confirmed. Thanks for checking in today, and take care!",
