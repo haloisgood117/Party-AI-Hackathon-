@@ -102,6 +102,10 @@ def clean(answer, topic, text):
         field, quote = item["field"], find_quote(text, item["quote"])
         value = supported_value(item, quote, text)
         if value is not None and field in TOPICS:
+            # The interval calculation used the whole reply, including time awake.
+            # Keep it only after the quote and the proposed times passed validation.
+            if field == "sleep_hours" and item.get("from") and item.get("to"):
+                quote = text.strip()
             updates[field] = {"field": field, "value": value, "quote": quote}
             if field == "symptoms" and item["add"]:
                 updates[field]["add"] = True

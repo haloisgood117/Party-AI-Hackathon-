@@ -52,10 +52,10 @@ def main():
             got = f"error: {error.code}"  # counts as a miss
         results.append({"reply": reply, "right": right, "rule": rule(reply), "ai": got, "match": got == right})
         print(f"{reply:38}{right!s:8}{rule(reply)!s:8}{got}{'' if got == right else '   <- miss'}")
-    print(f"\nRule: {sum(r['rule'] == r['right'] for r in results)} of {len(results)}")
-    print(f"AI:   {sum(r['ai'] == r['right'] for r in results)} of {len(results)}")
+    line = f"AI {count(results, len(CASES))}. The rule {sum(rule(reply) == right for reply, right in CASES)} of {len(CASES)}"
+    print(f"\n{line}")
     save("pain", results)
-    return f"AI {count(results, len(CASES))}. The rule {sum(rule(reply) == right for reply, right in CASES)} of {len(CASES)}"
+    return line
 
 
 if __name__ == "__main__":
