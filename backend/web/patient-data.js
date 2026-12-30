@@ -1,14 +1,15 @@
 // Member C. The Patient data section: confirmed check-ins, summarised and charted.
 // It counts and averages. It never judges, compares or advises. Only this browser keeps the data.
 const patientData = (() => {
-  const KEY = "checkins", SHOWN = 14;                      // charts show the latest 14, the table shows all
-  const BLUE = "#2a62b8", INK = "#17264d", SOFT = "#465680", GRID = "#d5e0ee";
+  const DELETE = "Delete these check-ins", KEY = "checkins", SHOWN = 14;                      // charts show the latest 14, the table shows all
+  const INK = "#1f2d28", SOFT = "#55625c", GRID = "#e4e6de";
   const MEASURES = [
-    { field: "mood", low: 1, high: 5, ticks: [1, 2, 3, 4, 5], tick: (v) => MOODS[v], mark: "dots" },
-    { field: "pain", low: 0, high: 10, ticks: [0, 5, 10], tick: String, mark: "line" },
-    { field: "sleep_hours", low: 0, high: 12, ticks: [0, 4, 8, 12], tick: (v) => `${v} h`, mark: "bars" },
+    { field: "mood", low: 1, high: 5, ticks: [1, 2, 3, 4, 5], tick: (v) => MOODS[v], mark: "dots", colour: "#94690f" },
+    { field: "pain", low: 0, high: 10, ticks: [0, 5, 10], tick: String, mark: "line", colour: "#ac5347" },
+    { field: "sleep_hours", low: 0, high: 12, ticks: [0, 4, 8, 12], tick: (v) => `${v} h`, mark: "bars", colour: "#4f6b9e" },
   ];
-  let kept = read(), example = false, chosen = 0, openedFrom = null;
+  let kept = read(), example = false, chosen = 0, openedFrom = null, returnTo = null;
+  let person = null;                                       // whose data is showing: a patient number, or null for none given
 
   // ---- keeping check-ins ----
 
@@ -21,7 +22,7 @@ const patientData = (() => {
   function add(view, words) {
     if (kept.some((one) => one.id === view.session_id)) return;
     const { confirmed, ...values } = view.record;
-    kept = [...read().filter((one) => one.id !== view.session_id), { id: view.session_id, at: Date.now(), ...values, said: { ...words } }];
+    kept = [...read().filter((one) => one.id !== view.session_id), { id: view.session_id, patient: view.patient ?? null, at: Date.now(), ...values, said: { ...words } }];
     write();
   }
 
@@ -102,7 +103,7 @@ const patientData = (() => {
   }
 
   function chart(list, measure, width) {
-    const { field, low, high, ticks, tick, mark } = measure;
+    const { field, low, high, ticks, tick, mark, colour } = measure;
     const left = 88, right = 14, top = 14, height = mark === "dots" ? 170 : 150, foot = 30;
     const band = (width - left - right) / list.length;
     const x = (i) => left + band * (i + .5);
@@ -124,7 +125,7 @@ const patientData = (() => {
         const t = y(Math.min(v, high)), r = Math.min(4, base - t), l = x(i) - w / 2;
         picture.append(svg("path", {
           d: v === 0 ? `M${l} ${base - 1}h${w}` : `M${l} ${base}V${t + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${base}Z`,
-          fill: i === chosen ? INK : BLUE, ...(v === 0 && { stroke: i === chosen ? INK : BLUE, "stroke-width": 2 }),
+          fill: i === chosen ? INK : colour, ...(v === 0 && { stroke: i === chosen ? INK : colour, "stroke-width": 2 }),
         }));
       });
     }
@@ -139,11 +140,11 @@ const patientData = (() => {
         d += `${pen ? "L" : "M"}${x(i)} ${y(one[field])}`;
         pen = true;
       });
-      picture.append(svg("path", { d, fill: "none", stroke: BLUE, "stroke-width": 2, "stroke-linejoin": "round" }));
+      picture.append(svg("path", { d, fill: "none", stroke: colour, "stroke-width": 2, "stroke-linejoin": "round" }));
     }
     if (mark !== "bars") list.forEach((one, i) => {
       if (one[field] === null) return;
-      picture.append(svg("circle", { cx: x(i), cy: y(one[field]), r: i === chosen ? 7 : 5, fill: i === chosen ? INK : BLUE, stroke: "#fff", "stroke-width": 2 }));
+      picture.append(svg("circle", { cx: x(i), cy: y(one[field]), r: i === chosen ? 7 : 5, fill: i === chosen ? INK : colour, stroke: "#ffffff", "stroke-width": 2 }));
     });
 
     const last = list.length - 1;
@@ -166,7 +167,22 @@ const patientData = (() => {
     drawCharts();
   }
 
-  const current = () => (example ? exampleCheckins() : kept);
+  const owner = (one) => one.patient ?? null;
+  const name = (who) => (who ? `Patient ${who}` : "No patient number");
+  const current = () => (example ? exampleCheckins() : kept.filter((one) => owner(one) === person));
+
+  // One button per patient, so two patients are never averaged together.
+  function drawPeople() {
+    const people = [...new Set(kept.map(owner))];
+    $("people").hidden = example || people.length < 2;
+    $("people").replaceChildren(...people.map((who) => {
+      const button = el("button", "choice", name(who));
+      button.type = "button";
+      button.setAttribute("aria-pressed", who === person);
+      button.onclick = () => { person = who; draw(); };
+      return button;
+    }));
+  }
 
   function drawCharts() {
     const all = current(), list = all.slice(-SHOWN), one = list[chosen];
@@ -188,14 +204,15 @@ const patientData = (() => {
     $("exampleNote").hidden = !example;
     $("example").textContent = example ? "Hide the example" : "Show an example";
     $("clear").hidden = example || !n;
-    $("clear").textContent = "Delete these check-ins";
+    $("clear").textContent = DELETE;
+    drawPeople();
     body.replaceChildren();
     if (!n) {
-      body.append(el("p", "", "Nothing here yet. Finish and confirm a check-in and it will show up here."));
+      body.append(el("p", "", "Nothing here yet, and that’s fine. Your first finished check-in will show up here."));
       return;
     }
     const first = day(all[0].at), final = day(all[n - 1].at);
-    body.append(el("p", "", `${n} confirmed ${n === 1 ? "check-in" : "check-ins"}, ${first === final ? first : `${first} to ${final}`}.`));
+    body.append(el("p", "", `${!example && person ? `${name(person)}: ` : ""}${n} confirmed ${n === 1 ? "check-in" : "check-ins"}, ${first === final ? first : `${first} to ${final}`}.`));
 
     const summary = el("div", "sheet"), reported = all.filter((one) => one.symptoms !== null);
     summary.append(el("h2", "", "Summary"), table(["", "Typical", "Range", "Answered"], MEASURES.map(({ field }) => {
@@ -220,9 +237,11 @@ const patientData = (() => {
     step.append(mover("earlier", "Earlier", -1), which, mover("later", "Later", 1));
     charts.append(step);
     for (const { field } of MEASURES) {
-      const box = el("div", "chart"), head = el("h3", "", NAMES[field]), key = el("p", "key");
+      const box = el("div", "chart"), head = el("h3"), key = el("p", "key");
       box.id = `chart-${field}`;
-      head.append(el("b"));
+      const label = el("span", "", NAMES[field]);
+      label.prepend(drawing(`icon-${field}`, "icon"));
+      head.append(label, el("b"));
       key.append(el("i"), el("span"));
       box.append(head, el("div", "plot"), key);
       charts.append(box);
@@ -253,8 +272,11 @@ const patientData = (() => {
     holdTaps();
     openedFrom = $("welcome").hidden ? "checkin" : "welcome";
     kept = read().length ? read() : kept;
+    person = openedFrom === "checkin" ? shown.patient ?? null : kept.length ? owner(kept[kept.length - 1]) : null;
     for (const id of ["welcome", "checkin", "seeData", "again"]) $(id).hidden = true;
     $("data").hidden = false;
+    returnTo = document.body.dataset.screen;
+    document.body.dataset.screen = "data";
     draw();
     window.scrollTo(0, 0);
     $("dataTitle").focus({ preventScroll: true });
@@ -265,6 +287,7 @@ const patientData = (() => {
     holdTaps();
     example = false;
     $("data").hidden = true;
+    document.body.dataset.screen = returnTo;
     $("seeData").hidden = false;
     $(openedFrom).hidden = false;
     $("again").hidden = openedFrom !== "checkin";
@@ -273,16 +296,26 @@ const patientData = (() => {
 
   $("seeData").onclick = open;
   $("closeData").onclick = close;
-  $("example").onclick = () => { example = !example; draw(); };
-  $("clear").onclick = () => {
+  $("example").onclick = () => { example = !example; draw(); window.scrollTo(0, 0); };
+  $("clear").onclick = async () => {
     if (tooSoon()) return;
     holdTaps();
-    if ($("clear").textContent === "Delete these check-ins") {
+    if ($("clear").textContent === DELETE) {
       $("clear").textContent = "Tap again to delete them all";
       return;
     }
-    kept = [];
+    if (person) {                                          // the server remembers numbered patients too
+      const gone = await fetch("/api/forget", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patient: person }),
+      }).then((response) => response.ok, () => false);
+      if (!gone) {
+        $("clear").textContent = "Couldn’t delete them. Tap to try again";
+        return;
+      }
+    }
+    kept = kept.filter((one) => owner(one) !== person);
     write();
+    person = kept.length ? owner(kept[kept.length - 1]) : null;
     draw();
   };
   let width = innerWidth;

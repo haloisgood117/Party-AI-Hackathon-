@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Topic = Literal["mood", "pain", "sleep_hours", "symptoms"]
 TOPICS = ("mood", "pain", "sleep_hours", "symptoms")
+MAX_REPLY_LENGTH = 1000
 
 
 class StrictModel(BaseModel):
@@ -14,7 +15,10 @@ class Turn(StrictModel):
     session_id: str
     revision: int = Field(ge=0)
     action: Literal["reply", "edit", "skip", "confirm"] = "reply"
-    text: str = Field(default="", max_length=1000)
+    # The route checks the entire reply for stop phrases before enforcing this limit.
+    text: str = Field(default="", description=(
+        f"Up to {MAX_REPLY_LENGTH} characters. Emergency stop phrases take priority."
+    ))
     field: Topic | None = None
 
 

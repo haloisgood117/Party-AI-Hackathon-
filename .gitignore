@@ -12,3 +12,5 @@ node_modules/
 backend/eval/results/
 
 recording/*.webm
+recording/*.mp4
+recording/shots.txt
