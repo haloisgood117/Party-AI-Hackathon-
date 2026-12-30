@@ -16,8 +16,8 @@ from . import history
 from .flow import Session
 from .hybrid import hybrid
 from .patient_id import find_patient_id
-from .safety import NOTICE, must_stop
-from .schemas import Proposal, Record, Start, Turn, View
+from .safety import NOTICE, REFER, advice_question, must_stop
+from .schemas import MAX_REPLY_LENGTH, Proposal, Record, Start, Turn, View
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 
@@ -108,6 +108,13 @@ def create_app(extractor=hybrid(team_extract), *, practice=False, timeout=15.0):
         # For every active turn, even during a pending model call or an edit.
         if must_stop(body.text):
             return session.stop()
+        if len(body.text) > MAX_REPLY_LENGTH:
+            # Keep the 422 validation format without echoing the patient's text.
+            raise HTTPException(422, detail=[{
+                "type": "string_too_long", "loc": ["body", "text"],
+                "msg": f"String should have at most {MAX_REPLY_LENGTH} characters",
+                "ctx": {"max_length": MAX_REPLY_LENGTH},
+            }])
         if body.revision != session.revision or session.busy:
             return conflict(session)
         patient, nothing_else = find_patient_id(session.topic, body.text)
@@ -137,10 +144,13 @@ def create_app(extractor=hybrid(team_extract), *, practice=False, timeout=15.0):
                 request_id, failure_reason(exc), type(exc).__name__,
                 round(1000 * (monotonic() - started)),
             )
-            # Keep the response body compatible with the existing frontend.
-            # No automatic retries. The same revision can be retried explicitly.
+            # Session.apply normally adds the referral, but extraction failed.
+            # Keep the same revision available for an explicit retry.
+            detail = "Extraction unavailable. Retry or skip this question."
+            if advice_question(body.text):
+                detail = f"{REFER} {detail}"
             raise HTTPException(
-                503, "Extraction unavailable. Retry or skip this question.",
+                503, detail,
                 headers={"X-Request-ID": request_id},
             ) from None
         finally:
