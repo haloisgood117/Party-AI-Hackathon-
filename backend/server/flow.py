@@ -7,48 +7,12 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from .messages import (CHANGED, FINISHED, GREETING, LEFT_BLANK, NEW_PATIENT, NO_SYMPTOMS, OFF_SCALE, QUESTIONS,
+                       RETRY, REVIEW, STILL_THERE, WELCOME_BACK, WHICH_ONE, calm, pick, thanks)
 from .schemas import Correction, Proposal, Record, TOPICS, Turn, View
 from .safety import REFER, SELF_HARM_STOP, STOP, advice_question
 
-# Everything the chat says is written here by people, so it can be warm without
-# the AI ever giving medical advice. Keep the words "pain", "sleep", "symptoms",
-# "summary" and "whole number" where they are: recording/record.py looks for them.
-GREETING = "Hello, and thank you for checking in. If you have a patient number, you can type it first. How are you feeling today?"
-WELCOME_BACK = "Welcome back, it’s good to hear from you again. "
-NEW_PATIENT = "It’s good to meet you. I’ll remember this check-in for next time. "
-QUESTIONS = {
-    "mood": "How are you feeling today?",
-    "pain": "How bad is your pain right now, from 0 to 10? 0 means none at all.",
-    "sleep_hours": "How long did you sleep last night?",
-    "symptoms": "Do you have any symptoms today, such as an ache or a cough?",
-}
-RETRY = {
-    "mood": "I want to get this right. Would you say very low, low, okay, good or very good? You can also say skip.",
-    "pain": "I want to get this right. Which whole number from 0 to 10 fits best? You can also say skip.",
-    "sleep_hours": "A rough number is fine. About how many hours did you sleep in total? You can also say skip.",
-    "symptoms": "Could you tell me a little more about what’s bothering you? Your own words are fine, or say skip.",
-}
-OFF_SCALE = {
-    "pain": "The scale only goes from 0 to 10. Which whole number fits best? You can also say skip.",
-    "sleep_hours": "That’s more than fits in a day. About how many hours did you sleep? You can also say skip.",
-}
-REVIEW = "Here’s your summary. Does everything look right? Confirm it, or change an answer."
-LEFT_BLANK = "That’s completely fine, we can leave that one."
-FINISHED = "Thank you for checking in today. Your answers are confirmed. Take care."
 WORTH_ASKING_WHERE = 4  # from this pain score up, ask where it hurts
-
-
-def thanks(topic, value):
-    """A short, kind reply to an answer. It never comments on health."""
-    if topic == "mood":
-        return "I’m sorry today is a hard one." if value <= 2 else "Thanks for telling me." if value == 3 else "I’m glad to hear that."
-    if topic == "pain":
-        return "I’m glad you’re not in pain." if value == 0 else "I’m sorry, that sounds really tough." if value >= 7 else "Thank you, I’ve noted that."
-    if topic == "sleep_hours":
-        return "That sounds like a rough night." if value < 5 else "Thank you."
-    return "Thank you for telling me about that."
-
-
 SAME = {"yes", "yep", "yeah", "same", "the same", "yes, the same", "still the same", "yes, still the same"}
 MOODS = {1: "very low", 2: "low", 3: "okay", 4: "good", 5: "very good"}
 YES = {"yes", "yep", "yes, that's right", "yes, finally", "correct", "confirm"}
@@ -107,7 +71,7 @@ class Session:
 
     def greet_patient(self):
         """They typed only their number, so greet them and carry on from the same place."""
-        prefix = f"Thank you, patient {self.patient}. {WELCOME_BACK if self.previous else NEW_PATIENT}"
+        prefix = f"Thanks, patient {self.patient}. {self.say(WELCOME_BACK if self.previous else NEW_PATIENT)}"
         if self.state == "review":
             return self.show("review", None, prefix + REVIEW)
         return self.show("ask", self.topic, prefix + self.question(self.topic))
@@ -119,6 +83,12 @@ class Session:
         if asking and self.previous and self.previous.symptoms:
             context["last_symptoms"] = self.previous.symptoms
         return context
+
+    def say(self, options):
+        """Choose a line from messages.py. No exclamation marks on a hard day."""
+        line = pick(options, self.message)
+        hard_day = (self.draft.mood or 3) <= 2 or (self.draft.pain or 0) >= 7
+        return calm(line) if hard_day else line
 
     def show(self, state, topic, message) -> View:
         self.state, self.topic, self.message = state, topic, message
@@ -154,7 +124,7 @@ class Session:
         if self.draft.symptoms:
             return f"You mentioned “{self.draft.symptoms.rstrip('. ')}”. Do you have any other symptoms?"
         if self.hint:
-            return f"You said “{self.hint.rstrip('. ')}”. Could you tell me more about that, or any other symptoms?"
+            return f"You said “{self.hint.rstrip('. ')}”. Could you tell me a bit more about that, or any other symptoms?"
         if self.previous and self.previous.symptoms:
             return (f"Last time you mentioned “{self.previous.symptoms.rstrip('. ')}”. Is that still bothering you, "
                     "and do you have any other symptoms?")
@@ -164,7 +134,7 @@ class Session:
 
     def skip(self, topic, prefix="") -> View:
         if topic is None:
-            return self.show("review", None, prefix + "Of course. Which answer would you like to change?")
+            return self.show("review", None, prefix + self.say(WHICH_ONE))
         if topic == "symptoms" and not self.symptoms_asked:
             self.symptoms_asked = True          # keeps a symptom they mentioned earlier
         else:
@@ -173,20 +143,20 @@ class Session:
         self.draft = self.draft.model_copy(update={"confirmed": None})
         if getattr(self.draft, topic) is None:
             self.skipped.add(topic)
-        return self.advance(f"{prefix}{LEFT_BLANK} ")
+        return self.advance(f"{prefix}{self.say(LEFT_BLANK)} ")
 
     def no_symptoms(self, prefix="") -> View:
         """They said they have none. If they are in pain, ask once where it is."""
         first_time = not self.symptoms_asked
         if first_time and not self.draft.symptoms and (self.draft.pain or 0) >= WORTH_ASKING_WHERE and not self.asked_where:
             self.asked_where = True
-            return self.show("ask", "symptoms", f"{prefix}Okay. You put your pain at {self.draft.pain}, so where do you feel it? "
+            return self.show("ask", "symptoms", f"{prefix}Okay, thanks. You put your pain at {self.draft.pain}, so where do you feel it? "
                                                 "You can also say skip if you’d rather not say.")
         self.symptoms_asked = True
         if not first_time:
             self._track("symptoms", None, None)
             self.draft = self.draft.model_copy(update={"symptoms": None, "confirmed": None})
-        return self.advance(prefix + "Okay, thank you. ")
+        return self.advance(f"{prefix}{self.say(NO_SYMPTOMS)} ")
 
     def look_back(self, target, result, prefix, turn):
         """They compared with last time. Never assume: offer last time's value and let them say yes."""
@@ -206,13 +176,13 @@ class Session:
             self.draft = self.draft.model_copy(update={"symptoms": before.symptoms, "confirmed": None})
             self.skipped.discard("symptoms")
             self.symptoms_asked = True
-            return self.advance(f"{prefix}Thank you, I’ve noted that it’s still there. ")
+            return self.advance(f"{prefix}{STILL_THERE} ")
         value = getattr(before, target)
         if result.refers_back != "same" or result.updates or value is None:
             return None
         self.offered = value
         words = {"mood": MOODS.get(value), "pain": f"{value} out of 10", "sleep_hours": f"{value:g} hours"}[target]
-        return self.show("ask", target, f"{prefix}Last time you said {words}. Is it the same today? Say yes, or tell me what’s different.")
+        return self.show("ask", target, f"{prefix}Last time you said {words}. Is it about the same today? Say yes, or tell me what’s changed.")
 
     def local_action(self, turn: Turn) -> View | None:
         """Return a response for explicit controls, or None to ask B."""
@@ -224,7 +194,7 @@ class Session:
                 self._track(target, offered, turn.text)
                 self.skipped.discard(target)
                 self.draft = self.draft.model_copy(update={target: offered, "confirmed": None})
-                return self.advance(f"{thanks(target, offered)} ")
+                return self.advance(f"{self.say(thanks(target, offered))} ")
             if text in {"no", "nope"}:
                 return self.retry(target)
         if turn.action == "edit" and not text and turn.field:
@@ -237,9 +207,9 @@ class Session:
             self.draft = self.draft.model_copy(update={"confirmed": "Yes"})
             if self.on_done:
                 self.on_done(self.draft)
-            return self.show("done", None, FINISHED)
+            return self.show("done", None, self.say(FINISHED))
         if self.state == "review" and text in {"no", "nope"}:
-            return self.show("review", None, "No problem. Which answer would you like to change?")
+            return self.show("review", None, self.say(WHICH_ONE))
         if not text:
             return self.show(self.state, self.topic, self.message)
         return None
@@ -310,10 +280,10 @@ class Session:
         if target == "symptoms":
             self.symptoms_asked = True
         if target is None:
-            return self.advance(prefix + "Thank you, I’ve changed that. ")
-        return self.advance(f"{prefix}{thanks(target, changes[target])} ")
+            return self.advance(f"{prefix}{self.say(CHANGED)} ")
+        return self.advance(f"{prefix}{self.say(thanks(target, changes[target]))} ")
 
     def retry(self, topic, prefix="", wording=RETRY):
         if topic:
-            return self.show("ask", topic, prefix + wording[topic])
+            return self.show("ask", topic, prefix + self.say(wording[topic]))
         return self.show("review", None, prefix + REVIEW)

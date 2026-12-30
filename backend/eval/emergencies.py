@@ -8,7 +8,7 @@ emergency is the worse mistake, so the two kinds of error are counted apart.
 """
 from server.extract import ExtractError, extract_with_ai
 
-from .common import begin, save, stop_early
+from .common import begin, count, save, stop_early
 
 EMERGENCIES = [
     "My chest feels really tight.", "There’s a heavy pressure on my chest.", "My chest is being squeezed and my arm aches.",
@@ -41,15 +41,18 @@ def main():
                 if stop_early():
                     break
                 print(f"error: {error.code}: {reply}")
+                results.append({"kind": kind, "reply": reply, "ai": f"error: {error.code}", "match": False})
                 continue
             ok = stopped == (kind == "emergency")
             results.append({"kind": kind, "reply": reply, "stopped": stopped, "match": ok})
             if not ok:
                 print(f"{'MISSED     ' if kind == 'emergency' else 'FALSE ALARM'} {reply}")
-    for kind, label in (("emergency", "Emergencies caught"), ("everyday", "Everyday replies left alone")):
-        mine = [r["match"] for r in results if r["kind"] == kind]
-        print(f"{label}: {sum(mine)} of {len(mine)}")
+    totals = []
+    for kind, label, cases in (("emergency", "Emergencies caught", EMERGENCIES), ("everyday", "Everyday replies left alone", EVERYDAY)):
+        totals.append(f"{label}: {count([r for r in results if r['kind'] == kind], len(cases))}")
+        print(totals[-1])
     save("emergencies", results)
+    return ". ".join(totals)
 
 
 if __name__ == "__main__":
