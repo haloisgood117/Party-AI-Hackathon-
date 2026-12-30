@@ -57,6 +57,7 @@ def main():
 
         def say(text, then, pause=1.5):
             """Type like a person, send, wait for the app's own answer, leave time to read it."""
+            page.mouse.move(W / 2, H - 5)        # rest the mouse on the caption, so no button lights up
             app.locator("#reply").press_sequentially(text, delay=55)
             page.wait_for_timeout(350)
             app.locator("#reply").press("Enter")

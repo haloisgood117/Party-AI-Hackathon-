@@ -62,13 +62,14 @@
   </section>
 
   <section id="checkin" hidden>
+    <h1 class="unseen">Your check-in</h1>
     <div class="chat" id="chat" role="log" aria-live="polite"></div>
     <div id="review" hidden></div>
     <form id="form">
       <div id="choices" role="group" aria-label="Answer buttons"></div>
       <label for="reply" id="label">Your answer</label>
       <div class="entry">
-        <input id="reply" autocomplete="off" maxlength="1000" enterkeyhint="send">
+        <input id="reply" autocomplete="off" enterkeyhint="send">
         <button class="primary" type="submit" id="send">Send</button>
       </div>
       <div class="moves">
