@@ -8,7 +8,8 @@ SELF_HARM_STOP = ("If you might hurt yourself, please call 911 now. You can also
                   "at any time to talk with someone. This check-in has stopped.")
 REFER = "Please ask your care team about that."
 # Written without apostrophes, because must_stop() removes them first.
-PHRASES = ("chest pain", "cant breathe", "cannot breathe", "can not breathe", "fainted")
+# "cant breath" also covers "cant breathe", and the common misspelling without the e.
+PHRASES = ("chest pain", "cant breath", "cannot breath", "can not breath", "fainted")
 
 
 def must_stop(text: str) -> bool:

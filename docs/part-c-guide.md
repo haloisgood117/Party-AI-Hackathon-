@@ -42,11 +42,19 @@ Every call returns a view like this one, from after the patient typed "12." for 
   "revision": 2,
   "state": "ask",
   "topic": "pain",
-  "message": "Please give a whole number from 0 to 10, or say skip.",
+  "message": "The scale only goes from 0 to 10. Which whole number fits best? You can also say skip.",
   "draft": {"mood": 2, "pain": null, "sleep_hours": null, "symptoms": null, "confirmed": null},
   "record": null
 }
 ```
+
+More fields are there if you want them:
+
+- `questions`: medical questions the patient asked, such as "Is it from the new cream?", to show beside the finished record.
+- `patient`: the patient’s number, or `null`.
+- `previous` and `previous_day`: the patient's last confirmed record and its date, or `null`.
+
+**Remembering a patient.** Each patient has a number, 4 to 8 digits. They can type it in the chat, such as `1042` at the first question or "I’m patient 1042" at any time. Or open the page with it: http://127.0.0.1:8001/?patient=1042. After a confirmed check-in, the next one with that number follows up: "Last time you mentioned “My knee hurts”. Is that still bothering you?" Without a number, nothing is remembered. The view’s `patient` field has the number, and `POST /api/forget` with `{"patient": "1042"}` deletes what is remembered. Use made-up patients only, because there is no sign-in.
 
 Always show `message`. Then check `state`:
 

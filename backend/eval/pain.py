@@ -4,9 +4,9 @@
 """
 import re
 
-from server.extract import ExtractError
+from server.extract import ExtractError, extract_with_ai
 
-from .common import heading, save, slow_extract
+from .common import begin, save, stop_early
 
 CASES = [  # reply, right answer. "Ask" means ask again.
     ("2.", 2),
@@ -32,7 +32,7 @@ def rule(reply):
 
 def ai(reply):
     """The AI's first answer, with the same 0 to 10 check the app makes."""
-    proposal = slow_extract("pain", reply, {})
+    proposal = extract_with_ai("pain", reply, {})
     if proposal["intent"] == "skip":
         return "Skip"
     pain = next((u["value"] for u in proposal["updates"] if u["field"] == "pain"), None)
@@ -40,18 +40,20 @@ def ai(reply):
 
 
 def main():
-    heading()
+    begin()
     print(f"{'REPLY':38}{'RIGHT':8}{'RULE':8}AI")
     results = []
     for reply, right in CASES:
         try:
             got = ai(reply)
         except ExtractError as error:
+            if stop_early():
+                break
             got = f"error: {error.code}"  # counts as a miss
         results.append({"reply": reply, "right": right, "rule": rule(reply), "ai": got})
         print(f"{reply:38}{right!s:8}{rule(reply)!s:8}{got}{'' if got == right else '   <- miss'}")
-    print(f"\nRule: {sum(r['rule'] == r['right'] for r in results)} of {len(CASES)}")
-    print(f"AI:   {sum(r['ai'] == r['right'] for r in results)} of {len(CASES)}")
+    print(f"\nRule: {sum(r['rule'] == r['right'] for r in results)} of {len(results)}")
+    print(f"AI:   {sum(r['ai'] == r['right'] for r in results)} of {len(results)}")
     save("pain", results)
 
 

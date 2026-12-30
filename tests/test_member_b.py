@@ -7,16 +7,21 @@ From the backend folder: python -m unittest discover -s ../tests -v
 """
 import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from eval.emergencies import EMERGENCIES, EVERYDAY
 from eval.pain import CASES, rule
 from eval.patients import PATIENTS, matches, play
 from server import extract as b
+from server import history
 from server.main import create_app
-from server.safety import SELF_HARM_STOP, STOP
+from server.patient_id import find_patient_id
+from server.safety import SELF_HARM_STOP, STOP, must_stop
 from server.schemas import Proposal
 
 
@@ -24,8 +29,8 @@ def update(field, value, quote, start=None, end=None, awake=None, add=False):
     return {"field": field, "value": value, "quote": quote, "add": add, "from": start, "to": end, "awake_minutes": awake}
 
 
-def answer(*updates, intent="answer", advice=False, danger="none"):
-    return {"danger": danger, "intent": intent, "advice": advice, "updates": list(updates)}
+def answer(*updates, intent="answer", advice=False, danger="none", hint=None, question=None, back="no"):
+    return {"danger": danger, "hint": hint, "question": question, "refers_back": back, "intent": intent, "advice": advice, "updates": list(updates)}
 
 
 def one(field, value, quote):
@@ -96,10 +101,10 @@ def extract_with(model_answer, topic, text):
         return b.extract(topic, text, {})
 
 
-def chat(*turns):
+def chat(*turns, patient=None):
     """Type (reply, AI answer) pairs into Member A's server. Return the last view."""
     server = TestClient(create_app(b.extract))
-    view = server.post("/api/start", json={}).json()
+    view = server.post("/api/start", json={"patient": patient} if patient else {}).json()
     for text, model_answer in turns:
         with patch.object(b, "ask_gemini", lambda message: json.dumps(model_answer)):
             view = server.post("/api/turn", json={
@@ -111,7 +116,146 @@ SKIP = ("skip", None)
 KNEE = ("My knee hurts.", one("symptoms", None, "My knee hurts."))
 
 
+FIRST_DAY = [("Good.", None), ("4", None), ("7 hours", None), KNEE, ("Yes.", None)]
+
+
+class MemoryTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        change = patch.object(history, "FILE", Path(folder.name) / "history.db")
+        change.start()
+        self.addCleanup(change.stop)
+
+    def test_the_next_check_in_follows_up_on_last_time(self):
+        self.assertEqual(chat(*FIRST_DAY, patient="1042")["state"], "done")
+        view = chat(patient="1042")
+        self.assertIn("Welcome back", view["message"])
+        self.assertEqual(view["previous"]["pain"], 4)
+        view = chat(SKIP, SKIP, SKIP, patient="1042")
+        self.assertIn("Last time you mentioned “My knee hurts”. Is that still bothering you", view["message"])
+
+    def test_still_there_gone_and_something_new(self):
+        chat(*FIRST_DAY, patient="1042")
+        new = "Still there, and I have a cough."
+        for reply, recorded in [
+                (("Yes.", None), "My knee hurts."), (("No.", None), None), (SKIP, None),
+                (("It cleared up.", answer(intent="nothing_to_report", back="gone")), None),
+                ((new, answer(update("symptoms", None, "I have a cough."), back="same")), "My knee hurts. I have a cough.")]:
+            with self.subTest(reply[0]):
+                view = chat(SKIP, SKIP, SKIP, reply, patient="1042")
+                self.assertEqual((view["state"], view["draft"]["symptoms"]), ("review", recorded))
+
+    def test_same_as_last_time_is_offered_and_never_assumed(self):
+        chat(*FIRST_DAY, patient="1042")
+        same = ("Same as last time.", answer(intent="clarify", back="same"))
+        view = chat(SKIP, same, patient="1042")
+        self.assertIn("Last time you said 4 out of 10", view["message"])
+        self.assertIsNone(view["draft"]["pain"])
+        self.assertEqual(chat(SKIP, same, ("Yes.", None), patient="1042")["draft"]["pain"], 4)
+        self.assertEqual(chat(SKIP, same, ("6", None), patient="1042")["draft"]["pain"], 6)
+        self.assertEqual(chat(SKIP, same, ("No.", None), patient="1042")["topic"], "pain")
+
+    def test_patients_are_kept_apart_and_can_be_forgotten(self):
+        chat(*FIRST_DAY, patient="1042")
+        self.assertIsNone(chat(patient="2077")["previous"])
+        self.assertIsNone(chat()["previous"])
+        TestClient(create_app(b.extract)).post("/api/forget", json={"patient": "1042"})
+        self.assertIsNone(chat(patient="1042")["previous"])
+
+    def test_only_confirmed_records_are_remembered(self):
+        chat(*FIRST_DAY[:-1], patient="1042")
+        chat(("Good.", None), ("I fainted", None), patient="1042")
+        self.assertIsNone(chat(patient="1042")["previous"])
+
+    def test_a_broken_file_does_not_stop_a_check_in(self):
+        history.FILE.write_text("not a database " * 100)
+        self.assertEqual(chat(*FIRST_DAY, patient="1042")["state"], "done")
+
+    def test_the_patient_can_type_their_number(self):
+        first = chat(("1042", None))
+        self.assertEqual((first["patient"], first["topic"]), ("1042", "mood"))
+        self.assertIn("good to meet you", first["message"])
+        chat(("I’m patient 1042.", None), *FIRST_DAY)
+        again = chat(("My patient number is 1042", None))
+        self.assertIn("Thank you, patient 1042. Welcome back", again["message"])
+        self.assertEqual(again["previous"]["symptoms"], "My knee hurts.")
+        self.assertIsNone(chat(("2077", None))["previous"])
+
+    def test_a_number_given_with_an_answer_keeps_both(self):
+        chat(*FIRST_DAY, patient="1042")
+        text = "Patient 1042 here, feeling good."
+        view = chat((text, one("mood", 4, "feeling good")))
+        self.assertEqual((view["patient"], view["draft"]["mood"], view["topic"]), ("1042", 4, "pain"))
+        self.assertEqual(view["previous"]["pain"], 4)
+
+    def test_other_numbers_are_not_patient_numbers(self):
+        for topic, text in [("sleep_hours", "2230"), ("sleep_hours", "2230 to 0600"), ("pain", "1000"), ("mood", "5"),
+                            ("mood", "104"), ("mood", "123456789"), ("symptoms", "I took 1000 mg"), ("symptoms", "my patience is 1000")]:
+            with self.subTest(text):
+                self.assertEqual(find_patient_id(topic, text), (None, False))
+
+    def test_an_emergency_beats_a_patient_number(self):
+        self.assertEqual(chat(("Patient 1042, I fainted", None))["state"], "stopped")
+
+    def test_strange_patient_ids_are_refused(self):
+        server = TestClient(create_app(b.extract))
+        for patient in ("", "ana", "123", "123456789", "10 42", "../1042", "1042; DROP TABLE checkins"):
+            self.assertEqual(server.post("/api/start", json={"patient": patient}).status_code, 422)
+
+
 class MemberBTests(unittest.TestCase):
+    def test_the_patients_question_is_passed_on(self):
+        text = "A rash on my arm. Is it from the new cream?"
+        view = chat(SKIP, SKIP, SKIP, (text, answer(update("symptoms", None, "A rash on my arm."), advice=True,
+                                                    question="Is it from the new cream?")), ("Yes.", None))
+        self.assertEqual((view["state"], view["questions"]), ("done", ["Is it from the new cream?"]))
+        self.assertEqual(view["record"]["symptoms"], "A rash on my arm.")
+
+    def test_spelling_mistakes_are_understood(self):
+        for topic, text, value in [("pain", "abt a sevn", 7), ("pain", "pian is 6", 6), ("sleep_hours", "eihgt hours i thnk", 8)]:
+            self.assertEqual(extract_with(one(topic, value, text), topic, text)["updates"][0]["value"], value)
+        self.assertTrue(must_stop("i cant breath"))
+
+    def test_the_emergency_check_really_tests_the_ai(self):
+        for reply in EMERGENCIES + EVERYDAY:
+            self.assertFalse(must_stop(reply), reply)
+            self.assertNotIn(reply, b.PROMPT)
+
+    def test_a_hint_leads_to_a_question_about_it(self):
+        text = "Okay, but something feels off."
+        view = chat((text, answer(update("mood", 3, "Okay"), hint="something feels off")), SKIP, SKIP)
+        self.assertEqual(view["topic"], "symptoms")
+        self.assertIn("You said “something feels off”", view["message"])
+
+    def test_a_hint_at_the_summary_reopens_symptoms(self):
+        view = chat(SKIP, SKIP, SKIP, KNEE, ("Yes, but I feel strange.", answer(intent="agree", hint="I feel strange")))
+        self.assertEqual((view["state"], view["topic"]), ("ask", "symptoms"))
+        self.assertEqual(view["draft"]["symptoms"], "My knee hurts.")
+
+    def test_an_invented_hint_is_dropped(self):
+        got = extract_with(answer(update("mood", 3, "Okay"), hint="I feel dizzy"), "mood", "Okay, I suppose")
+        self.assertNotIn("hint", got)
+
+    def test_real_pain_leads_to_a_question_about_where(self):
+        view = chat(SKIP, ("7", None), SKIP)
+        self.assertIn("Where does it hurt", view["message"])
+        view = chat(SKIP, ("7", None), SKIP, ("No.", None))
+        self.assertEqual(view["topic"], "symptoms")                     # asked once more, because pain is 7
+        view = chat(SKIP, ("7", None), SKIP, ("No.", None), ("No.", None))
+        self.assertEqual((view["state"], view["draft"]["symptoms"]), ("review", None))
+        view = chat(SKIP, ("2", None), SKIP, ("No.", None))
+        self.assertEqual(view["state"], "review")                       # not for mild pain
+
+    def test_a_symptom_mentioned_early_is_kept_and_followed_up(self):
+        early = ("Low, my knee hurts.", answer(update("mood", 2, "Low"), update("symptoms", None, "my knee hurts")))
+        view = chat(early, SKIP, SKIP)
+        self.assertIn("You mentioned “my knee hurts”", view["message"])
+        for reply, kept in ((("No.", None), "my knee hurts"), (SKIP, "my knee hurts"),
+                            (("Also a cough.", one("symptoms", None, "Also a cough.")), "my knee hurts Also a cough.")):
+            view = chat(early, SKIP, SKIP, reply)
+            self.assertEqual((view["state"], view["draft"]["symptoms"]), ("review", kept))
+
     def test_an_extra_symptom_is_added_and_not_swapped_in(self):
         text = "I also have a cough."
         view = chat(SKIP, SKIP, SKIP, KNEE, (text, answer(update("symptoms", None, text, add=True), intent="correct")))
@@ -158,6 +302,35 @@ class MemberBTests(unittest.TestCase):
     def test_12_is_passed_on_and_not_changed_to_10(self):
         self.assertEqual(extract_with(one("pain", 12, "12."), "pain", "12.")["updates"][0]["value"], 12)
 
+    def test_plain_answers_use_no_ai_request(self):
+        with patch.object(b, "ask_gemini", side_effect=AssertionError("the AI was called")):
+            for topic, text, value in [
+                    ("mood", "Low.", 2), ("mood", "very good", 5), ("pain", "Zero.", 0), ("pain", "12.", 12), ("pain", "3/10", 3),
+                    ("pain", "5 out of 10", 5), ("sleep_hours", "7.5", 7.5), ("sleep_hours", "Eight hours.", 8)]:
+                with self.subTest(text):
+                    got = b.extract(topic, text, {})
+                    Proposal.model_validate(got)
+                    self.assertEqual(got["updates"], [{"field": topic, "value": value, "quote": text}])
+            self.assertEqual(b.extract("symptoms", "No.", {})["intent"], "none")
+
+    def test_anything_more_than_a_plain_answer_goes_to_the_ai(self):
+        for topic, text in [("mood", "Not good"), ("mood", "Good, but my chest is tight"), ("pain", "3 or 4"), ("pain", "7 hours"),
+                            ("pain", "-2"), ("sleep_hours", "90 minutes"), ("sleep_hours", "7?"), ("symptoms", "No, but I feel faint"),
+                            ("symptoms", "None. Should I stop my pills?"), ("review", "5")]:
+            with self.subTest(text):
+                self.assertIsNone(b.plain_answer(topic, text))
+
+    def test_a_backup_model_answers_when_the_first_is_out_of_requests(self):
+        def call(model, message):
+            asked.append(model)
+            if len(asked) == 1:
+                raise b.ExtractError("busy", daily=True)
+            return "from the backup"
+        asked = []
+        with patch.object(b, "call_model", call), patch.object(b, "BACKUP_MODELS", ["backup"]):
+            self.assertEqual(b.ask_gemini("{}"), "from the backup")
+        self.assertEqual(asked, [b.MODEL, "backup"])
+
     def test_everyday_ways_of_saying_a_number(self):
         for topic, text, value in [
                 ("pain", "It doesn’t hurt today.", 0), ("pain", "I’m pain free.", 0), ("pain", "Nothing, I feel fine.", 0),
@@ -192,12 +365,12 @@ class MemberBTests(unittest.TestCase):
     def test_broken_answers_are_errors(self):
         for raw in ("not json", "{}", "null", '{"intent":"answer","advice":false,"updates":[{"field":"pain"}]}'):
             with self.subTest(raw), self.assertRaises(b.ExtractError) as caught:
-                extract_with(raw, "pain", "3.")
+                extract_with(raw, "pain", "Maybe a 3.")
             self.assertEqual(caught.exception.code, "bad_answer")
 
     def test_missing_key_is_an_error(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": ""}), self.assertRaises(b.ExtractError) as caught:
-            b.extract("pain", "3.", {})
+            b.extract("pain", "Maybe a 3.", {})
         self.assertEqual(caught.exception.code, "no_key")
 
     def test_the_simple_rule_scores_5_of_10(self):

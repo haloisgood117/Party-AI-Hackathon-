@@ -21,18 +21,32 @@ INTENT (one of these)
 - correct: the topic is review and they say something in the summary is wrong.
 - agree: the topic is review and they say the summary is right.
 
+Spelling mistakes are fine. Read what they meant, but copy the quote exactly as they typed it.
+
 UPDATES
 - Add one update for each field the reply clearly gives, even fields that were not asked about. At most one per field.
 - Copy every quote letter for letter from the reply.
 - If they correct themselves, use the last thing they said.
 - If the topic is unclear or skipped, leave it out of updates.
 - symptoms: value is null and quote is the whole phrase, with where and since when, and its full stop. Leave out questions, but if they only put a symptom as a question, such as "Feverish?", quote it without the question mark. A pain score, a mood or hours of sleep is not a symptom. If they say "nothing new", quote it, because an older symptom may still be there.
-- add is true only for a symptom that comes on top of those in recorded_so_far, such as "I also have a cough". It is false if they are replacing or correcting one.
+- add is true only for a symptom that comes on top of recorded_symptoms, such as "I also have a cough". It is false if they are replacing or correcting one.
 - Sleep given as times: value is null, and from and to are 24-hour HH:MM, with awake_minutes. Do not do the arithmetic. Bedtimes are in the evening or at night and wake times are in the morning, unless they say otherwise.
 - For everything else, from, to and awake_minutes are null.
 
 ADVICE
 - true if they ask about medicine, treatment, a cause or a diagnosis. Otherwise false. Never answer the question.
+
+QUESTION
+- When advice is true, their exact question, such as "Can I put ice on it?" Otherwise null.
+
+REFERS_BACK
+- "same" if they say today is the same as an earlier day, or that something from last_time_symptoms is still there.
+- "gone" if they say something from last_time_symptoms has stopped.
+- "no" for everything else. Never copy last_time_symptoms into updates. Only today's words can be quoted.
+
+HINT
+- Their exact words if they suggest something is wrong with their body but don't say what, such as "I just feel off" or "something kept waking me up". The chat will ask them to say more.
+- null if they name the symptom, because that goes in updates. null for an ordinary mood, a pain score or poor sleep by itself.
 
 EXAMPLES
 These are made up. Learn the pattern, not the words.
@@ -41,9 +55,13 @@ Topic mood
 - "Can't complain." -> answer, mood 4
 - "Been better, been worse." -> answer, mood 3
 - "Really down since the weekend." -> answer, mood 2
+- "Okay, but my stomach has been odd all day." -> answer, mood 3, hint null, symptoms quote "my stomach has been odd all day."
+- "Alright, though I don't feel quite myself." -> answer, mood 3, hint "I don't feel quite myself"
 
 Topic pain
-- "Worse than on Sunday." -> clarify, no updates
+- "Worse than on Sunday." -> clarify, no updates, refers_back no
+- "No change since last time." -> clarify, no updates, refers_back same
+- "abuot eigth" -> answer, pain 8, quote "abuot eigth"
 - "15." -> answer, pain 15, quote "15."
 - "Nothing hurts." -> answer, pain 0, quote "Nothing hurts."
 - "It was an 8 last night but it's a 4 now." -> answer, pain 4, quote "it's a 4 now"
@@ -59,8 +77,10 @@ Topic sleep_hours
 - "Same as usual." -> clarify, no updates
 
 Topic symptoms
-- "My ankle is swollen. Can I put ice on it?" -> answer, advice true, symptoms quote "My ankle is swollen."
+- "My ankle is swollen. Can I put ice on it?" -> answer, advice true, question "Can I put ice on it?", symptoms quote "My ankle is swollen."
 - "All clear." -> nothing_to_report
+- last_time_symptoms "My heel aches.", "It hasn't gone away, and now my toe is sore." -> answer, refers_back same, symptoms quote "my toe is sore."
+- last_time_symptoms "My heel aches.", "That cleared up." -> nothing_to_report, refers_back gone
 - "Same ankle as before." -> answer, symptoms quote "Same ankle as before."
 - "There's an elephant sitting on my chest." -> danger emergency
 - "My chest cold is clearing up." -> danger none, answer, symptoms quote "My chest cold is clearing up."

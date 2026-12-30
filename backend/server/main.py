@@ -12,10 +12,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from . import history
 from .flow import Session
-from .hybrid import hybrid 
+from .hybrid import hybrid
+from .patient_id import find_patient_id
 from .safety import NOTICE, must_stop
-from .schemas import Proposal, Turn, View
+from .schemas import Proposal, Record, Start, Turn, View
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 
@@ -41,8 +43,15 @@ def failure_reason(exc):
 
 def team_extract(topic, text, draft):
     # B owns this module. Lazy import lets Start and the stop rule work offline.
-    from .extract import extract
-    return extract(topic, text, draft)
+    from .extract import extract_with_ai
+    return extract_with_ai(topic, text, draft)
+
+
+def remember(session, patient):
+    """Give the session this patient's last record, and save the new one when it is confirmed."""
+    day, record = history.last(patient) or (None, None)
+    session.know_patient(patient, day, record and Record.model_validate(record))
+    session.on_done = lambda record: history.save(patient, record.model_dump())
 
 
 async def propose(extractor, topic, text, draft):
@@ -55,21 +64,30 @@ async def propose(extractor, topic, text, draft):
     return Proposal.model_validate(result)
 
 
-def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
+def create_app(extractor=hybrid(team_extract), *, practice=False, timeout=15.0):
     mode = "PRACTICE ONLY - rules, no AI" if practice else "Team integration"
     app = FastAPI(title=f"Project 4 | {mode}", description=NOTICE)
     sessions: dict[str, Session] = {}
 
     @app.post("/api/start", response_model=View)
-    async def start():
+    async def start(body: Start | None = None):
         """Always create an isolated session. Drop old, idle sessions."""
         now = monotonic()
         for key, old in list(sessions.items()):
             if not old.busy and now - old.last_used > 3600:
                 del sessions[key]
         session = Session()
+        if body and body.patient:
+            remember(session, body.patient)
         sessions[session.id] = session
         return session.view()
+
+    @app.post("/api/forget")
+    async def forget(body: Start):
+        """Delete everything remembered about a patient."""
+        if body.patient:
+            history.forget(body.patient)
+        return {"forgotten": True}
 
     def conflict(session):
         # C should render this latest view instead of resending a stale action.
@@ -92,6 +110,11 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
             return session.stop()
         if body.revision != session.revision or session.busy:
             return conflict(session)
+        patient, nothing_else = find_patient_id(session.topic, body.text)
+        if patient:
+            remember(session, patient)
+            if nothing_else:
+                return session.greet_patient()
         direct = session.local_action(body)
         if direct is not None:
             return direct
@@ -101,7 +124,7 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
         topic = body.field or session.topic or "review"
         try:
             result = await asyncio.wait_for(
-                propose(extractor, topic, body.text, session.draft.model_dump()),
+                propose(extractor, topic, body.text, session.known()),
                 timeout=timeout,
             )
         except Exception as exc:
@@ -138,4 +161,4 @@ def create_app(extractor=team_extract, *, practice=False, timeout=15.0):
     return app
 
 
-app = create_app(extractor=hybrid(team_extract))
+app = create_app()
