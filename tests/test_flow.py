@@ -1,5 +1,5 @@
 from fastapi.testclient import TestClient
-from server.main import app
+from backend.ai import app
 
 client = TestClient(app)
 
@@ -27,3 +27,13 @@ def test_t4():
     assert record["mood"] == 2
     assert record["pain"] == 9
     assert record["sleep_hours"] == 5.5
+
+
+def test_t5_stop():
+    s = client.post("/api/start", json={}).json()
+    r = client.post("/api/turn", json={
+        "session_id": s["session_id"], "revision": s["revision"],
+        "action": "reply", "text": "I have chest pain"}).json()
+    print(r)
+    assert r["state"] == "stopped"
+    assert not r["record"]
