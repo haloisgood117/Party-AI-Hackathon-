@@ -90,7 +90,10 @@ class Session:
         hard_day = (self.draft.mood or 3) <= 2 or (self.draft.pain or 0) >= 7
         return calm(line) if hard_day else line
 
-    def show(self, state, topic, message) -> View:
+    def show(self, state, topic, message, *, offered=None) -> View:
+        # The offer belongs to the displayed revision. A failed turn sends
+        # no new view, so a retry can still answer the same question.
+        self.offered = offered
         self.state, self.topic, self.message = state, topic, message
         self.revision += 1
         return self.view()
@@ -180,15 +183,15 @@ class Session:
         value = getattr(before, target)
         if result.refers_back != "same" or result.updates or value is None:
             return None
-        self.offered = value
         words = {"mood": MOODS.get(value), "pain": f"{value} out of 10", "sleep_hours": f"{value:g} hours"}[target]
-        return self.show("ask", target, f"{prefix}Last time you said {words}. Is it about the same today? Say yes, or tell me what’s changed.")
+        return self.show("ask", target, f"{prefix}Last time you said {words}. Is it about the same today? "
+                         "Say yes, or tell me what’s changed.", offered=value)
 
     def local_action(self, turn: Turn) -> View | None:
         """Return a response for explicit controls, or None to ask B."""
         text = turn.text.casefold().strip().replace("’", "'").rstrip(".!")
         target = turn.field or self.topic
-        offered, self.offered = self.offered, None
+        offered = self.offered
         if offered is not None and turn.action == "reply" and not turn.field:
             if text in SAME:
                 self._track(target, offered, turn.text)
