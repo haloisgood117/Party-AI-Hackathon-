@@ -14,7 +14,12 @@ const patientData = (() => {
   // ---- keeping check-ins ----
 
   function read() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(KEY)).filter(usable); } catch { return []; }
+  }
+  // Leave out anything damaged, so it can't stop a new record from showing.
+  function usable(one) {
+    return Boolean(one?.id && one.said) && Number.isFinite(one.at) && (one.symptoms === null || typeof one.symptoms === "string")
+      && MEASURES.every(({ field }) => one[field] === null || Number.isFinite(one[field]));
   }
   function write() {
     try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* private window: kept until the page closes */ }
@@ -215,7 +220,7 @@ const patientData = (() => {
     body.append(el("p", "", `${!example && person ? `${name(person)}: ` : ""}${n} confirmed ${n === 1 ? "check-in" : "check-ins"}, ${first === final ? first : `${first} to ${final}`}.`));
 
     const summary = el("div", "sheet"), reported = all.filter((one) => one.symptoms !== null);
-    summary.append(el("h2", "", "Summary"), table(["", "Typical", "Range", "Answered"], MEASURES.map(({ field }) => {
+    summary.append(el("h2", "", "Summary"), table(["Topic", "Typical", "Range", "Answered"], MEASURES.map(({ field }) => {
       const values = answers(all, field);
       return [NAMES[field], typical(field, values), range(field, values), `${values.length} of ${n}`];
     }), "summary"));

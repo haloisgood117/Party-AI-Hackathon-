@@ -12,6 +12,9 @@ let shown = null;     // the last view on screen
 let readyAt = 0;      // taps before this moment are ignored. See tooSoon()
 let pending = 0;      // calls still waiting for the server
 
+// A link with an unusable number still starts a check-in. The chat then asks for the number.
+if (!/^[0-9]{4,8}$/.test(checkin.patient ?? "")) checkin.patient = null;
+
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -22,7 +25,7 @@ function el(tag, cls, text) {
 function bubble(who, text) {
   const p = el("p", who);
   // The question itself is set larger than the words around it.
-  if (who === "bot") p.append(...text.split(/(?<=[.?]) /).flatMap((part) => [el("span", part.endsWith("?") ? "question" : "", part), " "]));
+  if (who.startsWith("bot")) p.append(...text.split(/(?<=[.?]) /).flatMap((part) => [el("span", part.endsWith("?") ? "question" : "", part), " "]));
   else p.textContent = text;
   $("chat").append(p);
   return p;
@@ -172,6 +175,7 @@ function show(view) {
   if (stopped) return showStop(view.message);
 
   const line = say(view.message);
+  $("send").textContent = "Send";                          // not "Try again" once something has worked
   if (over) $("chat").replaceChildren(line);               // the record below already holds the patient's words
   $("skip").hidden = state !== "ask";
   $("label").textContent = state === "review" ? "Say yes, or tell me what to change" : "Or tell me in your own words";
@@ -186,13 +190,25 @@ function show(view) {
   const top = line.getBoundingClientRect().top - $("top").offsetHeight - 12;
   const bottom = $("form").getBoundingClientRect().bottom + 12 - innerHeight;
   window.scrollBy(0, state === "ask" ? Math.min(top, bottom) : top);
-  // Never leave an earlier message half hidden under the steps: move just past it.
+  clearEdge(line);
+}
+
+// Never leave an earlier message half hidden under the steps: move just past it.
+function clearEdge(line) {
   const edge = $("top").getBoundingClientRect().bottom;
   for (const p of $("chat").children) {
     const box = p.getBoundingClientRect();
     if (p !== line && box.top < edge + 4 && box.bottom > edge) window.scrollBy(0, box.bottom - edge + 4);
   }
 }
+
+// The server decides when to stop, in safety.py. This is the same check, used only when a reply
+// can't reach it: a patient with an emergency must see 911, not "try again".
+function urgent(text) {
+  const clean = text.toLowerCase().replace(/['’‘`´]/g, "").replace(/[^a-z0-9]+/g, " ");
+  return ["chest pain", "cant breath", "cannot breath", "can not breath", "fainted"].some((phrase) => clean.includes(phrase));
+}
+function stopHere() { show({ state: "stopped", message: "Please call 911 now. This check-in has stopped." }); }
 
 function showStop(message) {
   $("chat").replaceChildren();
@@ -306,6 +322,7 @@ function problem(error) {
     ? "Sorry, that didn’t go through. Your words are safe. Please try again, or skip this one."
     : "Sorry, that didn’t go through. Your answers are safe. Please try again.");
   $("form").scrollIntoView({ block: "end" });
+  clearEdge($("chat").lastChild);
 }
 
 async function press(call, words) {
@@ -314,6 +331,7 @@ async function press(call, words) {
   setPending(1);
   try {
     show(await call());
+    $("reply").value = "";                                 // half-typed words belong to the last question
   } catch (error) {
     if (line) line.remove();
     problem(error);
@@ -328,6 +346,7 @@ async function send(text) {
   else line.scrollIntoView({ block: "center" });
   $("send").textContent = "Send";
   setPending(1);
+  if (urgent(text)) setTimeout(stopHere, 3000);            // a slow connection can't hold up a stop
   try {
     const view = await checkin.reply(text);
     wait.remove();
@@ -340,6 +359,7 @@ async function send(text) {
       show(view);
     }
   } catch (error) {
+    if (urgent(text)) stopHere();                          // problem() then adds nothing
     wait.remove();
     line.remove();
     giveBack(text);
@@ -351,7 +371,7 @@ async function send(text) {
 }
 
 function giveBack(text) {
-  if (!$("reply").value) $("reply").value = text;          // never lose the patient's words
+  if (!$("reply").value && shown.state !== "stopped") $("reply").value = text;   // never lose the patient's words
 }
 
 // Keep the patient's own reply beside each answer it changed.
@@ -371,6 +391,11 @@ $("form").onsubmit = (event) => {
   event.preventDefault();
   const text = $("reply").value.trim();
   if (!text) return;
+  if (text.length > 1000) {                                // the most the server reads at once
+    if (urgent(text)) return stopHere();
+    if (!$("chat").lastChild.classList.contains("long")) bubble("bot long", "That’s a lot to read at once. Please make it shorter, then send it again.");
+    return $("form").scrollIntoView({ block: "end" });
+  }
   $("reply").value = "";
   send(text);
 };
@@ -383,7 +408,6 @@ $("back").onclick = () => {
 $("skip").onclick = () => press(async () => {
   const { topic } = shown, view = await checkin.skip();
   delete said[topic];                                      // only once the server has skipped it
-  $("reply").value = "";
   return view;
 }, "Skip");
 

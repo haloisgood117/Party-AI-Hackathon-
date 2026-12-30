@@ -81,6 +81,12 @@ button:active:enabled { transform: translateY(1px); }
 .hello .brand { margin-bottom: 1.75rem; color: var(--leaf); }
 #panelBrand { display: none; }
 
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* for screen readers */
+@media (forced-colors: active) {                           /* high contrast: keep the round icons and every button edge visible */
+  :is(.slots, .line, .done) .icon { forced-color-adjust: none; }
+  .primary, .change, #send { border: 1px solid ButtonBorder; }
+}
+
 /* One icon style everywhere: a thin rounded outline in the colour of the text around it. */
 .icon { flex: none; width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .body { fill: currentColor; }
