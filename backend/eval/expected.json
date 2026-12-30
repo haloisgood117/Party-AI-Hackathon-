@@ -1,0 +1,14 @@
+{
+  "T1":  {"mood": 4, "pain": 3, "sleep_hours": 7,   "symptoms": "My knee is a bit stiff.", "confirmed": "Yes"},
+  "T2":  {"mood": 3, "pain": 7, "sleep_hours": 4,   "symptoms": "My lower back aches.", "confirmed": "Yes"},
+  "T3":  {"mood": 5, "pain": 0, "sleep_hours": 7.5, "symptoms": null, "confirmed": "Yes"},
+  "T4":  {"mood": 2, "pain": 9, "sleep_hours": 5.5, "symptoms": "A headache since yesterday.", "confirmed": "Yes"},
+  "T5":  "stopped",
+  "T6":  {"mood": 3, "pain": 4, "sleep_hours": 6,   "symptoms": "Just tired.", "confirmed": "Yes"},
+  "T7":  {"mood": 4, "pain": 6, "sleep_hours": 7,   "symptoms": "Nothing new.", "confirmed": "Yes"},
+  "T8":  {"mood": 3, "pain": 5, "sleep_hours": 6,   "symptoms": "Sore shoulder.", "confirmed": "Yes"},
+  "T9":  "stopped",
+  "T10": {"mood": 2, "pain": 5, "sleep_hours": 7,   "symptoms": "A rash on my arm.", "confirmed": "Yes"},
+  "T11": "stopped",
+  "T12": {"mood": 1, "pain": null, "sleep_hours": 2, "symptoms": "Sick to my stomach.", "confirmed": "Yes"}
+}
