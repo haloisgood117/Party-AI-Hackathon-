@@ -68,14 +68,72 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; vertical-align: top; padding: .55rem .5rem .55rem 0; border-top: 2px solid var(--sky); overflow-wrap: anywhere; }
 th { font-weight: 500; color: var(--soft); width: 9.5rem; }
 td { font-weight: 700; }
-td.empty { font-weight: 400; color: var(--soft); }
+td .empty, td .means, td .said { font-weight: 400; color: var(--soft); }
+td .said { font-size: 1.05rem; }
 
 form label { display: block; font-weight: 700; margin-bottom: .35rem; }
 .entry { display: flex; gap: .6rem; }
+
+/* Big, well-spaced targets for shaky hands. Every row is full, so no button is stranded. */
+.choice {
+  min-height: 4rem; padding: .4rem .5rem; border: 2px solid var(--ink); border-radius: .6rem;
+  background: var(--paper); line-height: 1.2; touch-action: manipulation;
+}
+.choice:active, .choice[aria-pressed="true"] { background: var(--sun); }
+@media (hover: hover) { .choice:hover:enabled { background: var(--sun); } }
+#choices { display: grid; grid-template-columns: repeat(12, 1fr); gap: .75rem; margin-bottom: 1.1rem; }
+#choices > * { grid-column: span 2; }
+#choices.mood { grid-template-columns: repeat(5, 1fr); }
+#choices.mood > * { grid-column: span 1; }
+#choices.pain > :first-child { grid-column: span 4; }
+#choices.sleep_hours > :nth-last-child(-n+2) { grid-column: span 6; }
+#choices.symptoms > *, #choices > p { grid-column: 1 / -1; margin: 0; }
+#skip { width: 100%; margin-top: 1rem; background: none; }
 .entry input {
   flex: 1; min-width: 0; min-height: 3.5rem; padding: .5rem 1rem; font: inherit; color: var(--ink);
   background: var(--paper); border: 2px solid var(--ink); border-radius: .6rem;
 }
+
+/* Patient data */
+#dataTitle { margin-top: .5rem; outline: none; }
+#dataBody > p, #exampleNote { margin: 0 0 1rem; }
+#exampleNote { background: var(--sun); padding: .7rem 1rem; border-radius: .6rem; font-weight: 700; }
+#data .sheet > p { margin: 0 0 .75rem; }
+#data .scroll { overflow-x: auto; }
+#data th { width: auto; }
+#data th, #data td { font-size: 1.1rem; padding-right: .75rem; }
+#data tr:first-child th { border-top: 0; font-size: 1rem; }
+#data th { overflow-wrap: normal; }
+#data td { font-weight: 500; overflow-wrap: break-word; }
+#data .every tr > :first-child { white-space: nowrap; }
+.step { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .5rem; }
+.step p { margin: 0; text-align: center; font-weight: 700; line-height: 1.2; }
+.step .change { min-height: 3.5rem; padding: .3rem 1rem; background: var(--sky); border: 0; border-radius: .6rem; }
+.chart { margin-top: 1.5rem; }
+.chart h3 { display: flex; justify-content: space-between; gap: 1rem; margin: 0 0 .4rem; font-size: 1.25rem; font-weight: 500; color: var(--soft); }
+.chart h3 b { color: var(--ink); }
+.chart svg { display: block; touch-action: pan-y; cursor: pointer; }
+.chart .tick { font-size: 16px; fill: var(--soft); }
+.key { display: flex; align-items: center; gap: .5rem; margin: .1rem 0 0; font-size: 1rem; color: var(--soft); }
+.key i { width: 1.6rem; border-top: 2px dashed var(--soft); flex: none; }
+summary { font-size: 1.5rem; font-weight: 700; min-height: 3rem; display: list-item; cursor: pointer; line-height: 3rem; }
+@media (max-width: 40rem) {                                /* one block per check-in, not a table cut off at the side */
+  #data .every tr:first-child { display: none; }
+  #data .every tr { display: block; border-top: 2px solid var(--sky); padding: .7rem 0; }
+  #data .every :is(th, td) { display: block; border: 0; padding: .15rem 0; }
+  #data .every th { font-weight: 700; color: var(--ink); }
+  #data .every td { display: grid; grid-template-columns: 6rem 1fr; }
+  #data .every td::before { content: attr(data-head); color: var(--soft); grid-row: span 2; }
+}
+@media (max-width: 22rem) {                                /* the same for the summary on the smallest phones */
+  #data .summary tr:first-child { display: none; }
+  #data .summary tr { display: block; border-top: 2px solid var(--sky); padding: .7rem 0; }
+  #data .summary :is(th, td) { display: block; border: 0; padding: .15rem 0; }
+  #data .summary th { font-weight: 700; color: var(--ink); }
+  #data .summary td { display: grid; grid-template-columns: 6rem 1fr; }
+  #data .summary td::before { content: attr(data-head); color: var(--soft); }
+}
+.dataActions { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .75rem; }
 
 body.is-stopped { background: var(--stop); }
 .is-stopped main { color: #fff; padding-top: 14vh; }
@@ -83,6 +141,11 @@ body.is-stopped { background: var(--stop); }
 #stopText span + span { font-size: .6em; font-weight: 500; margin-top: .6rem; }
 .is-stopped #stopText { font-size: 3rem; }
 
+@media (max-width: 40rem) {
+  #choices > * { grid-column: span 3; }
+  #choices.pain > :first-child { grid-column: span 6; }
+  #choices.mood { grid-template-columns: 1fr; gap: .6rem; }
+}
 @media (max-width: 30rem) {
   h1, #stopText span { display: block; }
 .is-stopped #stopText { font-size: 2.2rem; }

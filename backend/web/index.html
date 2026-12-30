@@ -25,12 +25,13 @@
     <div class="chat" id="chat" role="log" aria-live="polite"></div>
     <div id="review" hidden></div>
     <form id="form">
+      <div id="choices" role="group" aria-label="Answer buttons"></div>
       <label for="reply" id="label">Your answer</label>
       <div class="entry">
         <input id="reply" autocomplete="off" maxlength="1000" enterkeyhint="send">
         <button class="primary" type="submit" id="send">Send</button>
       </div>
-      <button type="button" class="plain" id="skip">Skip this question</button>
+      <button type="button" class="choice" id="skip">Skip this question</button>
     </form>
   </section>
 
@@ -39,8 +40,22 @@
   </section>
 
   <button class="plain" id="again" hidden>Start a new check-in</button>
+  <button class="plain" id="seeData">See patient data</button>
+
+  <section id="data" hidden>
+    <button class="plain" id="closeData">Back</button>
+    <h1 id="dataTitle" tabindex="-1">Patient data</h1>
+    <p id="exampleNote" hidden>This is an example. Every value is invented and none comes from your check-ins.</p>
+    <div id="dataBody"></div>
+    <div class="dataActions">
+      <button class="choice" id="example">Show an example</button>
+      <button class="choice" id="clear" hidden>Delete these check-ins</button>
+    </div>
+    <p class="small">Finished check-ins are kept in this browser only, and treated as one patient. This page counts and averages. It gives no medical advice.</p>
+  </section>
 </main>
 <script src="/static/checkin-api.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/patient-data.js"></script>
 </body>
 </html>

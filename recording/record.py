@@ -72,7 +72,7 @@ def main():
         fresh()
         caption("A patient at home does a daily check-in. Every patient here is made up.", 4)
         app.locator("#start").click()
-        caption("1. The patient starts and answers in their own words.", 1.5)
+        caption("1. The patient starts. Short answers have big buttons, or they can type their own words.", 1.5)
         say("Low.", (".bot", "pain"))
         caption("2. “12” isn’t on the 0 to 10 scale. Watch the Pain box at the top.")
         say("12.", (".bot", "whole number"), 1)
