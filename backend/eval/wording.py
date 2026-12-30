@@ -86,6 +86,7 @@ def main(name):
         print(f"{'ok  ' if ok else 'MISS'} {topic:12}{reply:52}{got}{'' if ok else f'   should be {right}'}")
     print(f"\n{sum(r['match'] for r in results)} of {len(results)} right")
     save(f"wording-{name}", results)
+    return f"{sum(r['match'] for r in results)} of {len(results)} {name} replies right"
 
 
 if __name__ == "__main__":

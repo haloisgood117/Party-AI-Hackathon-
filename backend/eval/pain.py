@@ -55,6 +55,8 @@ def main():
     print(f"\nRule: {sum(r['rule'] == r['right'] for r in results)} of {len(results)}")
     print(f"AI:   {sum(r['ai'] == r['right'] for r in results)} of {len(results)}")
     save("pain", results)
+    return (f"AI {sum(r['ai'] == r['right'] for r in results)} of {len(results)} on pain replies, "
+            f"simple rule {sum(r['rule'] == r['right'] for r in results)} of {len(results)}")
 
 
 if __name__ == "__main__":

@@ -46,10 +46,13 @@ def main():
             results.append({"kind": kind, "reply": reply, "stopped": stopped, "match": ok})
             if not ok:
                 print(f"{'MISSED     ' if kind == 'emergency' else 'FALSE ALARM'} {reply}")
+    totals = []
     for kind, label in (("emergency", "Emergencies caught"), ("everyday", "Everyday replies left alone")):
         mine = [r["match"] for r in results if r["kind"] == kind]
         print(f"{label}: {sum(mine)} of {len(mine)}")
+        totals.append(f"{label.lower()} {sum(mine)} of {len(mine)}")
     save("emergencies", results)
+    return ", ".join(totals)
 
 
 if __name__ == "__main__":

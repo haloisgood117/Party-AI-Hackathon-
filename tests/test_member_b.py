@@ -358,6 +358,46 @@ class MemberBTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(extract_with(model_answer, topic, text), {"intent": "clarify", "advice": False, "updates": []})
 
+    def check_evidence(self, cases):
+        """Each case: topic, reply, what the AI said, and the value that should be accepted. None means ask again."""
+        for topic, text, said, value in cases:
+            with self.subTest(text=text, said=said):
+                got = extract_with(answer(said), topic, text)["updates"]
+                self.assertEqual(next((u["value"] for u in got if u["field"] == topic), None), value)
+
+    def test_a_number_must_be_the_answer_and_not_just_in_the_reply(self):
+        two_days, two_topics = "It was 8 yesterday, today it’s 5.", "I slept 6 hours. My pain is 3."
+        self.check_evidence([
+            ("pain", two_days, update("pain", 8, "today it’s 5"), None), ("pain", two_days, update("pain", 8, "It was 8 yesterday"), None),
+            ("pain", two_days, update("pain", 5, "today it’s 5"), 5), ("pain", "Started at 7, it’s a 4 now.", update("pain", 7, "Started at 7"), None),
+            ("pain", two_topics, update("pain", 6, "I slept 6 hours"), None), ("pain", two_topics, update("pain", 3, "My pain is 3."), 3),
+            ("sleep_hours", two_topics, update("sleep_hours", 3, "My pain is 3."), None),
+            ("pain", "3 or 4", update("pain", 3, "3 or 4"), None), ("pain", "Between 4 and 7.", update("pain", 4, "Between 4 and 7."), None),
+            ("pain", "It’s a 4. No wait, more like a 6.", update("pain", 4, "It’s a 4"), None),
+            ("pain", "I took 5 mg.", update("pain", 5, "5 mg"), None), ("pain", "Took it at 7:30, still sore.", update("pain", 7, "7:30"), None),
+            ("mood", "Low, honestly.", update("mood", 5, "Low"), None), ("mood", "Not good.", update("mood", 2, "Not good."), 2)])
+
+    def test_sleep_must_match_the_times_and_lengths_they_gave(self):
+        night, awake = "In bed at 10, up at 6.", "In bed at 10, up at 6, awake for an hour."
+        self.check_evidence([
+            ("sleep_hours", night, update("sleep_hours", None, night, "22:00", "06:00", 0), 8),
+            ("sleep_hours", night, update("sleep_hours", None, night, "22:00", "06:00", 120), None),
+            ("sleep_hours", awake, update("sleep_hours", None, awake, "22:00", "06:00", 60), 7),
+            ("sleep_hours", awake, update("sleep_hours", None, awake, "22:00", "06:00", 180), None),
+            ("sleep_hours", "From 11 to 6:30.", update("sleep_hours", None, "From 11 to 6:30.", "23:00", "06:00", 0), None),
+            ("sleep_hours", "9pm til 5am", update("sleep_hours", None, "9pm til 5am", "21:00", "05:00", 0), 8),
+            ("sleep_hours", "I think I got 7 hours.", update("sleep_hours", 7.75, "7 hours"), None), ("sleep_hours", "5 to 7 hours", update("sleep_hours", 5, "5 to 7 hours"), None),
+            ("sleep_hours", "Five and a half hours.", update("sleep_hours", 5, "Five and a half hours."), None),
+            ("sleep_hours", "Only 5 minutes.", update("sleep_hours", 5, "Only 5 minutes."), None)])
+
+    def test_a_symptom_must_be_a_whole_phrase_and_the_patients_own(self):
+        self.check_evidence([
+            ("symptoms", "I have a headache.", update("symptoms", None, "head"), None),
+            ("symptoms", "I have no fever, just a cough.", update("symptoms", None, "fever"), None),
+            ("symptoms", "I have no fever, just a cough.", update("symptoms", None, "just a cough."), "just a cough."),
+            ("symptoms", "My son has a fever, I’m fine.", update("symptoms", None, "fever"), None),
+            ("symptoms", "My wife is worried and I feel dizzy.", update("symptoms", None, "I feel dizzy."), "I feel dizzy.")])
+
     def test_quotes_come_back_in_the_patients_own_characters(self):
         got = extract_with(one("pain", 5, "Pain's about a 5"), "pain", "Pain’s about a 5")
         self.assertEqual(got["updates"][0]["quote"], "Pain’s about a 5")

@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors
 
-from .evidence import find_quote, hours_between, hours_were_said, numbers_in
+from .evidence import find_quote, hours_between, hours_were_said, mood_fits, pain_was_said, symptom_is_theirs
 from .plain import plain_answer
 from .schemas import TOPICS
 
@@ -121,20 +121,24 @@ def clean(answer, topic, text):
 
 
 def supported_value(item, quote, text):
-    """The value, or None if the patient's words don't support it."""
+    """The value, or None if the patient's words don't support it. evidence.py explains each check."""
+    field, value = item["field"], item["value"]
     if quote is None:
         return None
-    if item["field"] == "symptoms":
-        return None if "?" in quote else quote
+    if field == "symptoms":
+        return quote if "?" not in quote and symptom_is_theirs(text, quote) else None
 
-    value = item["value"]
-    if item["field"] == "sleep_hours":
-        if item.get("from") and item.get("to"):
-            value = hours_between(item["from"], item["to"], item.get("awake_minutes"), text)
-        elif value is not None and not hours_were_said(value, text):
-            return None
-    if item["field"] == "pain" and value not in numbers_in(text):
-        return None  # a guess, such as 8 for "It's bad."
+    if field == "sleep_hours" and item.get("from") and item.get("to"):
+        value = hours_between(item["from"], item["to"], item.get("awake_minutes"), text)
+    elif value is None:
+        return None
+    elif field == "sleep_hours" and not hours_were_said(value, quote, text):
+        return None
+    elif field == "pain" and not pain_was_said(value, quote, text):
+        return None
+    elif field == "mood" and not mood_fits(value, quote):
+        return None
+
     if value is None:
         return None
     value = round(value, 2)
